@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IronBoard — Live Arena Display</title>
+  <link rel="stylesheet" href="./display.css" />
+</head>
+<body>
+  <div class="display-shell">
+    <!-- Top Arena Header -->
+    <header class="arena-header">
+      <div class="arena-title-group">
+        <span class="live-pill"><span class="live-dot"></span>LIVE</span>
+        <h1 id="dispCompetitionName">Weightlifting Competition</h1>
+        <span id="dispFilterPill" class="filter-pill">All Categories &amp; Genders</span>
+        <span id="dispDisciplinePill" class="disc-pill">SNATCH</span>
+      </div>
+
+      <div class="arena-controls">
+        <div class="layout-switch" role="group" aria-label="Display Mode">
+          <button class="layout-btn active" data-mode="both">Stage + Scoreboard</button>
+          <button class="layout-btn" data-mode="scoreboard">Scoreboard Only</button>
+        </div>
+        <button id="btnDispFullscreen" class="arena-btn">⛶ Fullscreen</button>
+      </div>
+    </header>
+
+    <!-- Referee Decision Flash Banner -->
+    <div id="verdictFlashBanner" class="verdict-flash hidden"></div>
+
+    <!-- Current Stage Strip -->
+    <section id="stageStrip" class="stage-strip">
+      <div class="on-platform-card" id="dispOnPlatform">
+        <!-- Populated by display.js -->
+      </div>
+      <div class="on-deck-card" id="dispOnDeck">
+        <!-- Populated by display.js -->
+      </div>
+    </section>
+
+    <!-- Full-Width Live Scoreboard -->
+    <main class="arena-board-wrap">
+      <div class="arena-board-card">
+        <table class="arena-table">
+          <thead>
+            <tr>
+              <th>Rk</th>
+              <th>Lot</th>
+              <th class="align-left">Athlete</th>
+              <th class="align-left">Team</th>
+              <th class="align-left">Class</th>
+              <th>BW</th>
+              <th>Sn 1</th>
+              <th>Sn 2</th>
+              <th>Sn 3</th>
+              <th>Best Sn</th>
+              <th>C&amp;J 1</th>
+              <th>C&amp;J 2</th>
+              <th>C&amp;J 3</th>
+              <th>Best C&amp;J</th>
+              <th>Total</th>
+              <th>Sinclair</th>
+            </tr>
+          </thead>
+          <tbody id="dispScoreboardBody"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="./js/display.js"></script>
+</body>
+</html>

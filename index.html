@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IronBoard — Weightlifting Competition Manager</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Control Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-mark" aria-hidden="true">
+          <span class="plate plate-red"></span>
+          <span class="plate plate-blue"></span>
+          <span class="bar-shaft"></span>
+          <span class="plate plate-blue"></span>
+          <span class="plate plate-red"></span>
+        </div>
+        <div class="brand-info">
+          <div class="brand-eyebrow">OLYMPIC WEIGHTLIFTING CONSOLE</div>
+          <input
+            id="competitionNameInput"
+            class="competition-title-input"
+            type="text"
+            value="Regional Weightlifting Championship"
+            aria-label="Competition Name"
+          />
+        </div>
+      </div>
+
+      <nav class="main-nav" aria-label="Primary sections">
+        <button class="nav-tab active" data-tab="stage">
+          <span class="tab-dot live-dot"></span>
+          Live Stage
+        </button>
+        <button class="nav-tab" data-tab="scoreboard">Scoreboard</button>
+        <button class="nav-tab" data-tab="import">
+          Athletes &amp; Import
+          <span id="rosterCountBadge" class="badge-count">0</span>
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="btnOpenDisplayTop" class="btn btn-primary btn-sm" title="Open live scoreboard on a second screen/window">
+          📺 Display Screen ↗
+        </button>
+        <button id="btnBackupJson" class="btn btn-dark-outline btn-sm" title="Download full JSON backup">
+          Backup JSON
+        </button>
+        <label class="btn btn-dark-outline btn-sm file-label" title="Restore competition from JSON backup">
+          Restore
+          <input id="inputRestoreJson" type="file" accept=".json,application/json" hidden />
+        </label>
+        <button id="btnOpenClearModal" class="btn btn-danger-outline btn-sm" title="Clear all competition data">
+          Clear Data
+        </button>
+      </div>
+    </header>
+
+    <!-- Sub-toolbar: Filter & Status Strip -->
+    <div class="context-bar">
+      <div class="context-left">
+        <div class="field-inline">
+          <label for="groupFilterSelect">Category / Gender</label>
+          <select id="groupFilterSelect" class="select-control">
+            <option value="ALL">All Categories &amp; Genders</option>
+          </select>
+        </div>
+
+        <div class="discipline-toggle" role="group" aria-label="Active Discipline">
+          <button class="disc-btn active" data-discipline="snatch">Snatch</button>
+          <button class="disc-btn" data-discipline="cj">Clean &amp; Jerk</button>
+        </div>
+      </div>
+
+      <div class="context-stats">
+        <div class="stat-pill">
+          <span class="stat-label">Athletes</span>
+          <strong id="statTotalAthletes" class="mono">0</strong>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Pending Lifts</span>
+          <strong id="statPendingLifts" class="mono">0</strong>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Judged</span>
+          <strong id="statJudgedLifts" class="mono">0</strong>
+        </div>
+        <div class="stat-pill backup-pill" id="lastBackupStatus">
+          <span class="stat-label">Backup</span>
+          <strong>Not yet backed up</strong>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      <!-- TAB 1: LIVE STAGE -->
+      <section id="tab-stage" class="tab-panel active">
+        <div id="stageEmptyState" class="empty-hero hidden">
+          <div class="empty-hero-icon">🏋️</div>
+          <h2>No Athletes Loaded</h2>
+          <p>
+            Import your athlete spreadsheet (<code>.xlsx</code> or <code>.csv</code>), download the official template,
+            or load a sample competition to begin judging.
+          </p>
+          <div class="empty-hero-actions">
+            <button id="btnGoToImport" class="btn btn-primary">Go to Import &amp; Templates</button>
+            <button id="btnLoadSampleFromStage" class="btn btn-secondary">Load Sample Competition</button>
+          </div>
+        </div>
+
+        <div id="stageWorkspace" class="stage-grid">
+          <!-- Left: Current Lifter & Judging Console -->
+          <div class="stage-primary">
+            <div class="card spotlight-card" id="spotlightCard">
+              <div class="spotlight-header">
+                <div>
+                  <span id="stageDisciplineBadge" class="discipline-badge">SNATCH • ATTEMPT 1</span>
+                  <span id="stageConsecutiveBadge" class="consecutive-badge hidden">2:00 Consecutive Lifter</span>
+                </div>
+                <div class="clock-controls">
+                  <button id="btnToggleSound" class="btn btn-ghost btn-xs" title="Toggle timer buzzer">🔊 Sound On</button>
+                  <label class="collar-toggle" title="When unchecked, next attempt stays Undeclared after a lift so you can enter weight manually">
+                    <input id="chkAutoProgress" type="checkbox" />
+                    <span>Auto +1kg Next</span>
+                  </label>
+                  <label class="collar-toggle">
+                    <input id="chkCollars" type="checkbox" checked />
+                    <span>2.5kg Collars</span>
+                  </label>
+                </div>
+              </div>
+
+              <div id="currentLifterContent" class="spotlight-body">
+                <!-- Populated by JS -->
+              </div>
+            </div>
+
+            <!-- Last Judged Lifter Quick Adjust Bar -->
+            <div id="lastJudgedBar" class="card quick-adjust-bar hidden">
+              <!-- Populated by JS -->
+            </div>
+
+            <!-- Undeclared / Manual Weight Declarations -->
+            <div id="undeclaredPanel" class="card undeclared-card hidden">
+              <div class="card-header-row">
+                <div>
+                  <h3>Manual Weight Declaration</h3>
+                  <p class="muted-text">Enter opening weights left blank on import or next-attempt weights after a lift.</p>
+                </div>
+              </div>
+              <div id="undeclaredList" class="undeclared-list"></div>
+            </div>
+          </div>
+
+          <!-- Right: Rising-Bar Lifting Queue -->
+          <aside class="stage-sidebar">
+            <div class="card queue-card">
+              <div class="card-header-row">
+                <div>
+                  <h3>Lifting Order</h3>
+                  <p class="muted-text">Auto-sorted by lowest weight → attempt → lot</p>
+                </div>
+                <span id="queueCountPill" class="pill mono">0 queued</span>
+              </div>
+              <div id="liftingQueueList" class="queue-list"></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- TAB 2: SCOREBOARD & STANDINGS -->
+      <section id="tab-scoreboard" class="tab-panel">
+        <div class="panel-toolbar">
+          <div class="toolbar-left">
+            <input
+              id="scoreboardSearch"
+              class="input-control search-input"
+              type="search"
+              placeholder="Search name, team, serial no, lot..."
+            />
+            <button id="btnToggleMedals" class="btn btn-secondary btn-sm">Toggle Medal Podiums</button>
+          </div>
+          <div class="toolbar-right">
+            <button id="btnOpenDisplayBoard" class="btn btn-secondary btn-sm">📺 Open Display Screen ↗</button>
+            <button id="btnExportResultsXlsx" class="btn btn-secondary btn-sm">Export Results (.xlsx)</button>
+            <button id="btnExportResultsCsv" class="btn btn-secondary btn-sm">Export Results (.csv)</button>
+            <button id="btnExportResultsPdf" class="btn btn-primary btn-sm">Export Results (.pdf)</button>
+          </div>
+        </div>
+
+        <div id="podiumSection" class="podium-grid"></div>
+
+        <div class="card table-card">
+          <div class="card-header-row">
+            <div>
+              <h3>Competition Scoreboard</h3>
+              <p class="muted-text">Click any <span class="legend-chip pending">PENDING</span> or <span class="legend-chip undeclared">UNDECLARED</span> weight cell to declare or update weight (kg).</p>
+            </div>
+            <div class="legend-row">
+              <span class="legend-chip good">Good Lift</span>
+              <span class="legend-chip nolift">No Lift</span>
+              <span class="legend-chip pending">Pending</span>
+              <span class="legend-chip passed">Passed</span>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table scoreboard-table" id="scoreboardTable">
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Serial</th>
+                  <th>Lot</th>
+                  <th>Name</th>
+                  <th>Team</th>
+                  <th>Cat / Gender</th>
+                  <th>BW</th>
+                  <th>Sn 1</th>
+                  <th>Sn 2</th>
+                  <th>Sn 3</th>
+                  <th>Best Sn</th>
+                  <th>C&amp;J 1</th>
+                  <th>C&amp;J 2</th>
+                  <th>C&amp;J 3</th>
+                  <th>Best C&amp;J</th>
+                  <th>Total</th>
+                  <th>Sinclair</th>
+                </tr>
+              </thead>
+              <tbody id="scoreboardBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: ATHLETES & IMPORT -->
+      <section id="tab-import" class="tab-panel">
+        <div class="import-top-grid">
+          <!-- Template & Rules Card -->
+          <div class="card">
+            <div class="card-header-row">
+              <div>
+                <h3>Athlete Import Template &amp; Rules</h3>
+                <p class="muted-text">Exact column schema: <code>Serial No, Lot, Name, DOB, Team, Category, Gender, Body Weight, Snatch 1, C&amp;J 1</code></p>
+              </div>
+            </div>
+
+            <ul class="rules-list">
+              <li>Fill one athlete per row in the <strong>Athletes</strong> sheet.</li>
+              <li><strong>Snatch 1</strong> = opening snatch weight (kg). <strong>C&amp;J 1</strong> = opening clean &amp; jerk weight (kg).</li>
+              <li><strong>Opening weights are imported as PENDING, not judged lifts.</strong></li>
+              <li>Leave opening weight blank if not yet declared.</li>
+              <li><strong>Category</strong> and <strong>Gender</strong> should be consistent across athletes.</li>
+              <li><strong>Uploading again ADDS athletes</strong>; it does not update existing rows.</li>
+              <li>Use the website <strong>Clear Data</strong> option carefully after backing up if reimporting.</li>
+            </ul>
+
+            <div class="button-row">
+              <button id="btnDownloadTemplateXlsx" class="btn btn-primary btn-sm">Download Excel Template (.xlsx)</button>
+              <button id="btnDownloadTemplateCsv" class="btn btn-secondary btn-sm">Download CSV Template (.csv)</button>
+              <button id="btnLoadSample" class="btn btn-ghost btn-sm">Load Sample Athletes</button>
+            </div>
+          </div>
+
+          <!-- Upload & Preview Card -->
+          <div class="card">
+            <div class="card-header-row">
+              <div>
+                <h3>Upload Athletes (.xlsx / .csv)</h3>
+                <p class="muted-text">Reads the <code>Athletes</code> sheet from Excel or CSV rows and appends to your roster.</p>
+              </div>
+            </div>
+
+            <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Drop Excel or CSV file here or click to browse">
+              <div class="drop-icon">📄</div>
+              <div class="drop-title">Drop <code>.xlsx</code> or <code>.csv</code> file here, or click to browse</div>
+              <div class="drop-sub">Uploading ADDS new athletes without overwriting existing rows.</div>
+              <input id="fileImportInput" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden />
+            </div>
+
+            <div id="importPreviewBox" class="import-preview hidden"></div>
+          </div>
+        </div>
+
+        <!-- Add Single Athlete -->
+        <div class="card">
+          <div class="card-header-row">
+            <div>
+              <h3>Add Single Athlete</h3>
+              <p class="muted-text">Opening weights entered here are added as PENDING attempts.</p>
+            </div>
+          </div>
+          <form id="addAthleteForm" class="athlete-form-grid">
+            <label>Serial No<input name="serialNo" type="text" placeholder="e.g. 101" /></label>
+            <label>Lot<input name="lot" type="number" min="1" step="1" placeholder="e.g. 8" /></label>
+            <label>Name *<input name="name" type="text" required placeholder="Full name" /></label>
+            <label>DOB<input name="dob" type="date" /></label>
+            <label>Team<input name="team" type="text" placeholder="Club / State" /></label>
+            <label>Category<input name="category" type="text" placeholder="e.g. 59kg" /></label>
+            <label>Gender
+              <select name="gender">
+                <option value="Women">Women</option>
+                <option value="Men">Men</option>
+              </select>
+            </label>
+            <label>Body Weight (kg)<input name="bodyWeight" type="number" step="0.01" min="20" placeholder="58.4" /></label>
+            <label>Snatch 1 (kg)<input name="snatch1" type="number" step="1" min="1" placeholder="Pending" /></label>
+            <label>C&amp;J 1 (kg)<input name="cj1" type="number" step="1" min="1" placeholder="Pending" /></label>
+            <div class="form-submit-cell">
+              <button type="submit" class="btn btn-primary">Add Athlete</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Roster Management Table -->
+        <div class="card table-card">
+          <div class="card-header-row">
+            <div>
+              <h3>Imported Roster (<span id="rosterTotalInline">0</span>)</h3>
+              <p class="muted-text">Edit athlete details or remove individual rows. To reset all rows before reimporting, backup and use Clear Data.</p>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table" id="rosterTable">
+              <thead>
+                <tr>
+                  <th>Serial No</th>
+                  <th>Lot</th>
+                  <th>Name</th>
+                  <th>DOB</th>
+                  <th>Team</th>
+                  <th>Category</th>
+                  <th>Gender</th>
+                  <th>Body Weight</th>
+                  <th>Snatch 1</th>
+                  <th>C&amp;J 1</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="rosterBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Clear Data Safety Modal -->
+  <div id="clearDataModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="clearModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="clearModalTitle">Clear All Competition Data?</h3>
+        <button class="modal-close" id="btnCloseClearModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="alert-warning">
+          <strong>Backup Recommended Before Clearing!</strong>
+          <p>
+            This permanently deletes all <strong id="clearModalCount">0</strong> athletes, judged attempts, and standings from browser storage.
+            If you are reimporting a spreadsheet, download a JSON backup or Results Excel export first.
+          </p>
+        </div>
+        <div class="modal-backup-row">
+          <button id="btnModalBackupFirst" class="btn btn-secondary">1. Download JSON Backup First</button>
+          <span id="modalBackupConfirm" class="muted-text"></span>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnCancelClear" class="btn btn-ghost">Cancel</button>
+        <button id="btnConfirmClear" class="btn btn-danger">2. Permanently Clear All Data</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Athlete Modal -->
+  <div id="editAthleteModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="editModalTitle">Edit Athlete &amp; Attempt Weights</h3>
+        <button class="modal-close" id="btnCloseEditModal" aria-label="Close">✕</button>
+      </div>
+      <form id="editAthleteForm">
+        <div class="modal-body edit-modal-grid">
+          <input type="hidden" name="id" />
+          <label>Serial No<input name="serialNo" type="text" /></label>
+          <label>Lot<input name="lot" type="number" min="1" step="1" /></label>
+          <label class="span-2">Name *<input name="name" type="text" required /></label>
+          <label>DOB<input name="dob" type="text" placeholder="YYYY-MM-DD" /></label>
+          <label>Team<input name="team" type="text" /></label>
+          <label>Category<input name="category" type="text" /></label>
+          <label>Gender<input name="gender" type="text" /></label>
+          <label class="span-2">Body Weight (kg)<input name="bodyWeight" type="number" step="0.01" /></label>
+          <label>Snatch 1 (kg)<input name="snatch1" type="number" step="1" min="1" placeholder="Undeclared" /></label>
+          <label>C&amp;J 1 (kg)<input name="cj1" type="number" step="1" min="1" placeholder="Undeclared" /></label>
+          <label>Snatch 2 (kg)<input name="snatch2" type="number" step="1" min="1" placeholder="Undeclared" /></label>
+          <label>C&amp;J 2 (kg)<input name="cj2" type="number" step="1" min="1" placeholder="Undeclared" /></label>
+          <label>Snatch 3 (kg)<input name="snatch3" type="number" step="1" min="1" placeholder="Undeclared" /></label>
+          <label>C&amp;J 3 (kg)<input name="cj3" type="number" step="1" min="1" placeholder="Undeclared" /></label>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btnCancelEdit" class="btn btn-ghost">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Inline Weight Edit Modal -->
+  <div id="weightModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="weightModalTitle">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-header">
+        <h3 id="weightModalTitle">Declare / Update Weight</h3>
+        <button class="modal-close" id="btnCloseWeightModal" aria-label="Close">✕</button>
+      </div>
+      <form id="weightModalForm">
+        <div class="modal-body">
+          <p id="weightModalDesc" class="muted-text"></p>
+          <label class="block-label">
+            Weight (kg)
+            <input id="weightModalInput" type="number" step="1" min="1" required class="input-control input-lg mono" />
+          </label>
+          <div id="weightModalMinHint" class="muted-text"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btnPassAttemptModal" class="btn btn-ghost">Pass Attempt</button>
+          <button type="submit" class="btn btn-primary">Save as PENDING</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
