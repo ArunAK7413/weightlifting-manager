@@ -1,10 +1,20 @@
 import { ATTEMPT_STATUS, buildLiftingQueue, computeStandings } from './competition.js';
+import {
+  loadCloudConfig,
+  normalizeFirebaseUrl,
+  sanitizeRoomId,
+  saveCloudConfig,
+  subscribeCloudRoom,
+} from './cloud-sync.js';
 import { loadState } from './storage.js';
 
 let currentState = loadState();
-let clockInfo = { clockSeconds: 60, clockDefaultSeconds: 60, clockRunning: false };
+let clockInfo = { clockSeconds: 60, clockDefaultSeconds: 60, clockRunning: false, clockSyncedAt: Date.now() };
 let displayMode = 'both'; // 'both' | 'scoreboard'
 let flashTimer = null;
+let lastSeenUpdatedAt = 0;
+let unsubscribeCloud = null;
+let lanPollTimer = null;
 
 const syncChannel =
   typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ironboard_wl_sync_v1') : null;
@@ -22,6 +32,22 @@ function formatClock(sec) {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function getEffectiveClockSeconds() {
+  if (clockInfo.clockRunning && clockInfo.clockSyncedAt) {
+    const elapsed = Math.max(0, Math.floor((Date.now() - clockInfo.clockSyncedAt) / 1000));
+    return Math.max(0, (clockInfo.clockSeconds ?? 60) - elapsed);
+  }
+  return clockInfo.clockSeconds ?? 60;
+}
+
+function setLiveBadge(mode, text) {
+  const pill = document.getElementById('dispLivePill');
+  const txt = document.getElementById('dispLiveText');
+  if (!pill || !txt) return;
+  pill.className = `live-pill ${mode === 'error' ? 'error' : mode === 'connecting' ? 'connecting' : ''}`;
+  txt.textContent = text;
 }
 
 function getFilteredAthletes() {
@@ -49,9 +75,10 @@ function showVerdictFlash(flash) {
 function renderClockOnly() {
   const clockEl = document.getElementById('dispClock');
   if (!clockEl) return;
-  clockEl.textContent = formatClock(clockInfo.clockSeconds);
-  clockEl.classList.toggle('warn', clockInfo.clockSeconds <= 30 && clockInfo.clockSeconds > 10);
-  clockEl.classList.toggle('critical', clockInfo.clockSeconds <= 10);
+  const sec = getEffectiveClockSeconds();
+  clockEl.textContent = formatClock(sec);
+  clockEl.classList.toggle('warn', sec <= 30 && sec > 10);
+  clockEl.classList.toggle('critical', sec <= 10);
 }
 
 function renderDisplay() {
@@ -74,8 +101,8 @@ function renderDisplay() {
   const onPlatformEl = document.getElementById('dispOnPlatform');
   if (current) {
     const discLabel = current.discipline === 'snatch' ? 'SNATCH' : 'CLEAN & JERK';
-    const warnCls =
-      clockInfo.clockSeconds <= 10 ? 'critical' : clockInfo.clockSeconds <= 30 ? 'warn' : '';
+    const sec = getEffectiveClockSeconds();
+    const warnCls = sec <= 10 ? 'critical' : sec <= 30 ? 'warn' : '';
     onPlatformEl.innerHTML = `
       <div>
         <div class="platform-eyebrow">ON PLATFORM • ${discLabel} ATTEMPT ${current.attemptNumber}</div>
@@ -89,7 +116,7 @@ function renderDisplay() {
           <div class="lbl">BARBELL</div>
           <div class="val mono">${current.weight} kg</div>
         </div>
-        <div id="dispClock" class="platform-clock mono ${warnCls}">${formatClock(clockInfo.clockSeconds)}</div>
+        <div id="dispClock" class="platform-clock mono ${warnCls}">${formatClock(sec)}</div>
       </div>
     `;
   } else {
@@ -184,6 +211,85 @@ function renderDisplay() {
     .join('');
 }
 
+function applySyncedPayload(payload) {
+  if (!payload || !payload.state) return;
+  currentState = {
+    ...currentState,
+    ...payload.state,
+    athletes: Array.isArray(payload.state.athletes) ? payload.state.athletes : [],
+  };
+  if (payload.clock) {
+    clockInfo = {
+      ...payload.clock,
+      clockSyncedAt: payload.clock.clockSyncedAt || Date.now(),
+    };
+  }
+  renderDisplay();
+  if (payload.flashVerdict && payload.updatedAt && payload.updatedAt > lastSeenUpdatedAt) {
+    lastSeenUpdatedAt = payload.updatedAt;
+    showVerdictFlash(payload.flashVerdict);
+  } else if (payload.updatedAt) {
+    lastSeenUpdatedAt = payload.updatedAt;
+  }
+}
+
+function stopLanPolling() {
+  if (lanPollTimer) {
+    clearInterval(lanPollTimer);
+    lanPollTimer = null;
+  }
+}
+
+async function startLanPollingIfAvailable() {
+  stopLanPolling();
+  try {
+    const pingRes = await fetch('./api/ping', { cache: 'no-store' });
+    if (!pingRes.ok) return;
+    const pingData = await pingRes.json();
+    if (!pingData || !pingData.lanSync) return;
+
+    setLiveBadge('live', 'LAN LIVE');
+    const pollOnce = async () => {
+      try {
+        const res = await fetch('./api/state', { cache: 'no-store' });
+        if (!res.ok) return;
+        const payload = await res.json();
+        if (payload && payload.updatedAt && payload.updatedAt !== lastSeenUpdatedAt) {
+          applySyncedPayload(payload);
+        }
+      } catch {
+        // Ignore transient poll error
+      }
+    };
+    await pollOnce();
+    lanPollTimer = setInterval(pollOnce, 800);
+  } catch {
+    // Not on LAN server
+  }
+}
+
+function connectCloud(cfg) {
+  if (unsubscribeCloud) {
+    unsubscribeCloud();
+    unsubscribeCloud = null;
+  }
+  stopLanPolling();
+  if (!cfg.enabled || !cfg.dbUrl) {
+    setLiveBadge('live', 'LOCAL');
+    startLanPollingIfAvailable();
+    return;
+  }
+  unsubscribeCloud = subscribeCloudRoom(cfg.dbUrl, cfg.roomId, {
+    onStatus: (status, label) => {
+      if (status === 'live') setLiveBadge('live', `CLOUD • ${cfg.roomId}`);
+      else if (status === 'connecting') setLiveBadge('connecting', 'CONNECTING...');
+      else if (status === 'error') setLiveBadge('error', label || 'CLOUD ERROR');
+      else setLiveBadge('live', 'LOCAL');
+    },
+    onData: applySyncedPayload,
+  });
+}
+
 // Layout & Fullscreen buttons
 document.querySelectorAll('.layout-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -201,18 +307,50 @@ document.getElementById('btnDispFullscreen').addEventListener('click', () => {
   }
 });
 
-// Sync listeners
+// Cloud Connect Modal on Display Screen
+document.getElementById('btnDispCloudConnect').addEventListener('click', () => {
+  const cfg = loadCloudConfig();
+  document.getElementById('dispDbUrlInput').value = cfg.dbUrl;
+  document.getElementById('dispRoomIdInput').value = cfg.roomId;
+  document.getElementById('dispCloudModal').classList.remove('hidden');
+});
+
+document.getElementById('btnCloseDispCloud').addEventListener('click', () => {
+  document.getElementById('dispCloudModal').classList.add('hidden');
+});
+
+document.getElementById('btnDispDisconnect').addEventListener('click', () => {
+  const cfg = saveCloudConfig({
+    enabled: false,
+    dbUrl: document.getElementById('dispDbUrlInput').value,
+    roomId: document.getElementById('dispRoomIdInput').value,
+  });
+  connectCloud(cfg);
+  document.getElementById('dispCloudModal').classList.add('hidden');
+});
+
+document.getElementById('dispCloudForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const dbUrl = normalizeFirebaseUrl(document.getElementById('dispDbUrlInput').value);
+  const roomId = sanitizeRoomId(document.getElementById('dispRoomIdInput').value);
+  if (!dbUrl) return;
+  const cfg = saveCloudConfig({ enabled: true, dbUrl, roomId });
+  connectCloud(cfg);
+  document.getElementById('dispCloudModal').classList.add('hidden');
+});
+
+// Local BroadcastChannel + Storage fallback
 if (syncChannel) {
   syncChannel.onmessage = (ev) => {
     const msg = ev.data;
     if (!msg) return;
     if (msg.type === 'STATE_SYNC' && msg.state) {
       currentState = msg.state;
-      if (msg.clock) clockInfo = msg.clock;
+      if (msg.clock) clockInfo = { ...msg.clock, clockSyncedAt: Date.now() };
       renderDisplay();
       if (msg.flashVerdict) showVerdictFlash(msg.flashVerdict);
     } else if (msg.type === 'CLOCK_SYNC' && msg.clock) {
-      clockInfo = msg.clock;
+      clockInfo = { ...msg.clock, clockSyncedAt: Date.now() };
       renderClockOnly();
     }
   };
@@ -220,8 +358,22 @@ if (syncChannel) {
 }
 
 window.addEventListener('storage', () => {
-  currentState = loadState();
-  renderDisplay();
+  const cfg = loadCloudConfig();
+  if (!cfg.enabled) {
+    currentState = loadState();
+    renderDisplay();
+  }
 });
 
+// Boot: check URL params ?db=...&room=... first
+const params = new URLSearchParams(window.location.search);
+const paramDb = normalizeFirebaseUrl(params.get('db') || '');
+const paramRoom = sanitizeRoomId(params.get('room') || 'meet-1');
+let bootCloud = loadCloudConfig();
+if (paramDb) {
+  bootCloud = saveCloudConfig({ enabled: true, dbUrl: paramDb, roomId: paramRoom });
+}
+
+setInterval(renderClockOnly, 250);
 renderDisplay();
+connectCloud(bootCloud);

@@ -43,6 +43,9 @@
       </nav>
 
       <div class="topbar-actions">
+        <button id="btnOpenCloudModal" class="btn btn-dark-outline btn-sm" title="Sync across multiple computers using Firebase Realtime Database">
+          ☁️ Cloud Sync: <span id="cloudStatusBadge" class="cloud-badge off">Off</span>
+        </button>
         <button id="btnOpenDisplayTop" class="btn btn-primary btn-sm" title="Open live scoreboard on a second screen/window">
           📺 Display Screen ↗
         </button>
@@ -427,6 +430,69 @@
         <div class="modal-footer">
           <button type="button" id="btnPassAttemptModal" class="btn btn-ghost">Pass Attempt</button>
           <button type="submit" class="btn btn-primary">Save as PENDING</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Cloud Sync Modal (Multi-Computer Live Sync via Firebase Realtime Database) -->
+  <div id="cloudSyncModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cloudModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="cloudModalTitle">Multi-Computer Live Cloud Sync (Firebase)</h3>
+        <button class="modal-close" id="btnCloseCloudModal" aria-label="Close">✕</button>
+      </div>
+      <form id="cloudSyncForm">
+        <div class="modal-body">
+          <div class="cloud-guide">
+            <strong>Quick Free Setup (syncs across any two computers):</strong>
+            <ol>
+              <li>Open <a href="https://console.firebase.google.com/" target="_blank" rel="noopener">Firebase Console</a> → Create/select project → <strong>Build → Realtime Database → Create Database</strong>.</li>
+              <li>Choose <strong>Start in test mode</strong> (or allow read/write rules for your event).</li>
+              <li>Paste your <strong>Database URL</strong> below (looks like <code>https://your-app-default-rtdb.firebaseio.com</code>) and set a Room Code.</li>
+              <li>Click <strong>Save &amp; Connect</strong>, then copy the Display Link below and open it on the second computer!</li>
+            </ol>
+          </div>
+
+          <label class="collar-toggle" style="margin: 10px 0;">
+            <input id="chkCloudEnabled" type="checkbox" />
+            <span><strong>Enable Cloud Live Sync</strong></span>
+          </label>
+
+          <label class="block-label">
+            Firebase Realtime Database URL
+            <input
+              id="cloudDbUrlInput"
+              type="url"
+              class="input-control"
+              placeholder="https://your-project-default-rtdb.firebaseio.com"
+            />
+          </label>
+
+          <label class="block-label">
+            Meet Room Code
+            <input
+              id="cloudRoomIdInput"
+              type="text"
+              class="input-control mono"
+              placeholder="meet-1"
+              value="meet-1"
+            />
+          </label>
+
+          <div id="cloudShareSection" class="cloud-share-box hidden">
+            <div class="muted-text" style="margin-bottom:6px;"><strong>Open this link on your Second Computer:</strong></div>
+            <div class="cloud-link-row">
+              <input id="cloudShareUrlInput" type="text" readonly class="input-control mono" />
+              <button type="button" id="btnCopyDisplayLink" class="btn btn-secondary btn-sm">Copy Link</button>
+            </div>
+          </div>
+
+          <div id="cloudTestStatus" class="muted-text" style="margin-top:8px;"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btnCancelCloudModal" class="btn btn-ghost">Close</button>
+          <button type="submit" class="btn btn-primary">Save &amp; Connect</button>
         </div>
       </form>
     </div>

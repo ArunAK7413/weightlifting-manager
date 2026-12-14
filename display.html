@@ -11,13 +11,14 @@
     <!-- Top Arena Header -->
     <header class="arena-header">
       <div class="arena-title-group">
-        <span class="live-pill"><span class="live-dot"></span>LIVE</span>
+        <span id="dispLivePill" class="live-pill"><span class="live-dot"></span><span id="dispLiveText">LOCAL</span></span>
         <h1 id="dispCompetitionName">Weightlifting Competition</h1>
         <span id="dispFilterPill" class="filter-pill">All Categories &amp; Genders</span>
         <span id="dispDisciplinePill" class="disc-pill">SNATCH</span>
       </div>
 
       <div class="arena-controls">
+        <button id="btnDispCloudConnect" class="arena-btn">☁️ Cloud Room</button>
         <div class="layout-switch" role="group" aria-label="Display Mode">
           <button class="layout-btn active" data-mode="both">Stage + Scoreboard</button>
           <button class="layout-btn" data-mode="scoreboard">Scoreboard Only</button>
@@ -67,6 +68,30 @@
         </table>
       </div>
     </main>
+  </div>
+
+  <!-- Cloud Connect Modal for Second Screen -->
+  <div id="dispCloudModal" class="disp-modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="disp-modal-card">
+      <div class="disp-modal-header">
+        <h3>Connect Display to Cloud Room</h3>
+        <button id="btnCloseDispCloud" class="arena-btn">✕</button>
+      </div>
+      <form id="dispCloudForm" class="disp-modal-body">
+        <label>
+          Firebase Database URL
+          <input id="dispDbUrlInput" type="url" placeholder="https://your-project-default-rtdb.firebaseio.com" />
+        </label>
+        <label>
+          Meet Room Code
+          <input id="dispRoomIdInput" type="text" value="meet-1" />
+        </label>
+        <div class="disp-modal-actions">
+          <button type="button" id="btnDispDisconnect" class="arena-btn">Use Local Only</button>
+          <button type="submit" class="arena-btn primary">Connect Live</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <script type="module" src="./js/display.js"></script>

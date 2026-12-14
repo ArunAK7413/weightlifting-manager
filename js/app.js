@@ -27,8 +27,20 @@ import {
   serializeCsv,
 } from './xlsx-engine.js';
 import { generateResultsPdfBytes } from './pdf-engine.js';
+import {
+  buildDisplayShareUrl,
+  loadCloudConfig,
+  normalizeFirebaseUrl,
+  pushCloudPayload,
+  sanitizeRoomId,
+  saveCloudConfig,
+} from './cloud-sync.js';
 
 let state = loadState();
+let cloudConfig = loadCloudConfig();
+let cloudStatusState = cloudConfig.enabled && cloudConfig.dbUrl ? 'connecting' : 'off';
+let cloudLastError = '';
+let lanSyncInfo = { available: false, port: 8765, lanIps: [] };
 let undoStack = [];
 let pendingImport = null; // { fileName, sheetName, validRows, skippedRows, warnings }
 let lastJudgedRef = null; // { athleteId, discipline, completedIdx, nextIdx }
@@ -65,14 +77,113 @@ function broadcastClock() {
   }
 }
 
+function updateCloudBadge() {
+  const badge = document.getElementById('cloudStatusBadge');
+  if (!badge) return;
+  if (cloudConfig.enabled && cloudConfig.dbUrl) {
+    badge.className = `cloud-badge ${cloudStatusState}`;
+    badge.textContent =
+      cloudStatusState === 'live'
+        ? 'Live'
+        : cloudStatusState === 'connecting'
+        ? 'Syncing'
+        : cloudStatusState === 'error'
+        ? 'Error'
+        : 'Off';
+    return;
+  }
+  if (lanSyncInfo.available) {
+    badge.className = 'cloud-badge live';
+    badge.textContent = 'LAN Live';
+    return;
+  }
+  badge.className = 'cloud-badge off';
+  badge.textContent = 'Off';
+}
+
+function buildSyncPayload(flashVerdict = null) {
+  return {
+    updatedAt: Date.now(),
+    state,
+    clock: {
+      clockSeconds,
+      clockDefaultSeconds,
+      clockRunning,
+      clockSyncedAt: Date.now(),
+    },
+    flashVerdict: flashVerdict || null,
+  };
+}
+
+async function detectLanServer() {
+  try {
+    const res = await fetch('./api/ping', { cache: 'no-store' });
+    if (!res.ok) return;
+    const info = await res.json();
+    if (info && info.lanSync) {
+      lanSyncInfo = {
+        available: true,
+        port: info.port || 8765,
+        lanIps: Array.isArray(info.lanIps) ? info.lanIps : [],
+      };
+      updateCloudBadge();
+      pushLanNow(null);
+    }
+  } catch {
+    // Not running on LAN server (e.g., GitHub Pages)
+  }
+}
+
+async function pushLanNow(flashVerdict = null) {
+  if (!lanSyncInfo.available) return;
+  try {
+    await fetch('./api/state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(buildSyncPayload(flashVerdict)),
+    });
+  } catch {
+    // Ignore transient LAN write error
+  }
+}
+
+async function syncCloudNow(flashVerdict = null) {
+  pushLanNow(flashVerdict);
+  if (!cloudConfig.enabled || !cloudConfig.dbUrl) {
+    cloudStatusState = 'off';
+    updateCloudBadge();
+    return false;
+  }
+  cloudStatusState = 'connecting';
+  updateCloudBadge();
+  try {
+    await pushCloudPayload(cloudConfig.dbUrl, cloudConfig.roomId, buildSyncPayload(flashVerdict));
+    cloudStatusState = 'live';
+    cloudLastError = '';
+    updateCloudBadge();
+    return true;
+  } catch (err) {
+    cloudStatusState = 'error';
+    cloudLastError = err.message || 'Cloud sync failed';
+    updateCloudBadge();
+    return false;
+  }
+}
+
 function openSecondScreenDisplay() {
+  const targetUrl =
+    cloudConfig.enabled && cloudConfig.dbUrl
+      ? buildDisplayShareUrl(cloudConfig.dbUrl, cloudConfig.roomId)
+      : './display.html';
+
   if (displayWindowRef && !displayWindowRef.closed) {
+    displayWindowRef.location.href = targetUrl;
     displayWindowRef.focus();
     broadcastSync();
     return;
   }
   displayWindowRef = window.open(
-    './display.html',
+    targetUrl,
     'IronBoardScoreboardDisplay',
     'width=1400,height=850,menubar=no,toolbar=no,location=no,status=no'
   );
@@ -151,6 +262,7 @@ function persistAndRender(flashVerdict = null) {
   saveState(state);
   renderAll();
   broadcastSync(flashVerdict);
+  syncCloudNow(flashVerdict);
 }
 
 function pushUndoSnapshot(label) {
@@ -245,6 +357,7 @@ function renderAll() {
 }
 
 function renderHeaderAndContext() {
+  updateCloudBadge();
   document.getElementById('competitionNameInput').value = state.competitionName;
   document.getElementById('rosterCountBadge').textContent = String(state.athletes.length);
   document.getElementById('chkCollars').checked = state.useCollars;
@@ -482,6 +595,7 @@ function renderCurrentLifterSpotlight(current) {
     } else {
       startClock();
     }
+    syncCloudNow(null);
   });
 
   document.getElementById('btnClockReset1').addEventListener('click', () => {
@@ -489,6 +603,7 @@ function renderCurrentLifterSpotlight(current) {
     clockDefaultSeconds = 60;
     clockSeconds = 60;
     updateClockDomOnly();
+    syncCloudNow(null);
   });
 
   document.getElementById('btnClockReset2').addEventListener('click', () => {
@@ -496,6 +611,7 @@ function renderCurrentLifterSpotlight(current) {
     clockDefaultSeconds = 120;
     clockSeconds = 120;
     updateClockDomOnly();
+    syncCloudNow(null);
   });
 
   document.getElementById('spotlightWeightForm').addEventListener('submit', (e) => {
@@ -1200,7 +1316,7 @@ function initEvents() {
   // Competition title
   document.getElementById('competitionNameInput').addEventListener('change', (e) => {
     state.competitionName = e.target.value.trim() || 'Weightlifting Competition';
-    saveState(state);
+    persistAndRender();
   });
 
   // Filter & Discipline
@@ -1300,6 +1416,88 @@ function initEvents() {
     closeClearModal();
     showToast('All competition data cleared.', 'warn');
     persistAndRender();
+  });
+
+  // Cloud Sync Modal
+  const refreshCloudModalPreview = () => {
+    const dbVal = normalizeFirebaseUrl(document.getElementById('cloudDbUrlInput').value);
+    const roomVal = sanitizeRoomId(document.getElementById('cloudRoomIdInput').value);
+    const shareBox = document.getElementById('cloudShareSection');
+    const shareInput = document.getElementById('cloudShareUrlInput');
+    if (dbVal) {
+      shareBox.classList.remove('hidden');
+      shareInput.value = buildDisplayShareUrl(dbVal, roomVal);
+    } else if (lanSyncInfo.available && lanSyncInfo.lanIps.length > 0) {
+      shareBox.classList.remove('hidden');
+      shareInput.value = `http://${lanSyncInfo.lanIps[0]}:${lanSyncInfo.port}/display.html`;
+    } else {
+      shareBox.classList.add('hidden');
+      shareInput.value = '';
+    }
+  };
+
+  document.getElementById('btnOpenCloudModal').addEventListener('click', () => {
+    document.getElementById('chkCloudEnabled').checked = cloudConfig.enabled;
+    document.getElementById('cloudDbUrlInput').value = cloudConfig.dbUrl;
+    document.getElementById('cloudRoomIdInput').value = cloudConfig.roomId;
+    document.getElementById('cloudTestStatus').textContent = cloudLastError ? `Last error: ${cloudLastError}` : '';
+    refreshCloudModalPreview();
+    document.getElementById('cloudSyncModal').classList.remove('hidden');
+  });
+
+  document.getElementById('btnCloseCloudModal').addEventListener('click', () => {
+    document.getElementById('cloudSyncModal').classList.add('hidden');
+  });
+  document.getElementById('btnCancelCloudModal').addEventListener('click', () => {
+    document.getElementById('cloudSyncModal').classList.add('hidden');
+  });
+  document.getElementById('cloudDbUrlInput').addEventListener('input', refreshCloudModalPreview);
+  document.getElementById('cloudRoomIdInput').addEventListener('input', refreshCloudModalPreview);
+
+  document.getElementById('btnCopyDisplayLink').addEventListener('click', async () => {
+    const url = document.getElementById('cloudShareUrlInput').value;
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Copied Display Screen link for second computer.', 'success');
+    } catch {
+      document.getElementById('cloudShareUrlInput').select();
+      showToast('Select and copy the Display Screen link above.', 'info');
+    }
+  });
+
+  document.getElementById('cloudSyncForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const enabled = document.getElementById('chkCloudEnabled').checked;
+    const dbUrl = normalizeFirebaseUrl(document.getElementById('cloudDbUrlInput').value);
+    const roomId = sanitizeRoomId(document.getElementById('cloudRoomIdInput').value);
+    const statusEl = document.getElementById('cloudTestStatus');
+
+    if (enabled && !dbUrl) {
+      statusEl.textContent = 'Please enter your Firebase Realtime Database URL.';
+      return;
+    }
+
+    cloudConfig = saveCloudConfig({ enabled, dbUrl, roomId });
+    refreshCloudModalPreview();
+
+    if (!cloudConfig.enabled) {
+      cloudStatusState = 'off';
+      updateCloudBadge();
+      statusEl.textContent = 'Cloud sync disabled (using local browser storage only).';
+      showToast('Cloud sync disabled.', 'info');
+      return;
+    }
+
+    statusEl.textContent = 'Connecting & pushing current competition state...';
+    const ok = await syncCloudNow(null);
+    if (ok) {
+      statusEl.textContent = '✓ Connected and synced! Open the Display Link above on your second computer.';
+      showToast('Cloud Live Sync connected.', 'success');
+    } else {
+      statusEl.textContent = `Connection error: ${cloudLastError}`;
+      showToast(cloudLastError, 'error');
+    }
   });
 
   // Scoreboard search & exports & display screen
@@ -1511,3 +1709,7 @@ initEvents();
 const initialQueue = buildLiftingQueue(getFilteredAthletes(), state.activeDiscipline).queue;
 resetClockForQueue(initialQueue);
 renderAll();
+detectLanServer();
+if (cloudConfig.enabled && cloudConfig.dbUrl) {
+  syncCloudNow(null);
+}
