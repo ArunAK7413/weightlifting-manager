@@ -212,27 +212,7 @@
           </div>
           <div class="table-scroll">
             <table class="data-table scoreboard-table" id="scoreboardTable">
-              <thead>
-                <tr>
-                  <th>Rank</th>
-                  <th>Serial</th>
-                  <th>Lot</th>
-                  <th>Name</th>
-                  <th>Team</th>
-                  <th>Cat / Gender</th>
-                  <th>BW</th>
-                  <th>Sn 1</th>
-                  <th>Sn 2</th>
-                  <th>Sn 3</th>
-                  <th>Best Sn</th>
-                  <th>C&amp;J 1</th>
-                  <th>C&amp;J 2</th>
-                  <th>C&amp;J 3</th>
-                  <th>Best C&amp;J</th>
-                  <th>Total</th>
-                  <th>Sinclair</th>
-                </tr>
-              </thead>
+              <thead id="scoreboardHead"></thead>
               <tbody id="scoreboardBody"></tbody>
             </table>
           </div>
@@ -241,24 +221,55 @@
 
       <!-- TAB 3: ATHLETES & IMPORT -->
       <section id="tab-import" class="tab-panel">
+        <!-- Age Division Enable Toggles & PC Hard-Disk Backup -->
+        <div class="card division-control-card">
+          <div class="division-control-row">
+            <div>
+              <h3 style="margin:0 0 3px;font-size:15px;">Enabled Age Divisions</h3>
+              <p class="muted-text" style="margin:0;">
+                Enable only the divisions you are conducting. Disabled divisions are hidden from Excel/CSV templates, Import, and Scoreboard.
+              </p>
+            </div>
+            <div class="division-toggle-group" id="divisionToggleGroup" role="group" aria-label="Enable age divisions">
+              <button type="button" class="div-toggle-btn active" data-div-key="cadetA">CADET A (A)</button>
+              <button type="button" class="div-toggle-btn active" data-div-key="cadetB">CADET B (B)</button>
+              <button type="button" class="div-toggle-btn active" data-div-key="youth">YOUTH (Y)</button>
+              <button type="button" class="div-toggle-btn active" data-div-key="junior">JUNIOR (J)</button>
+              <button type="button" class="div-toggle-btn active" data-div-key="senior">SENIOR (S)</button>
+            </div>
+          </div>
+          <div class="import-backup-bar">
+            <span class="muted-text"><strong>PC Hard-Disk Backup:</strong> Save a full competition backup directly to any folder on your PC before clearing or reimporting.</span>
+            <div class="button-row">
+              <button id="btnImportBackupDisk" type="button" class="btn btn-primary btn-sm">💾 Backup to PC Hard Disk</button>
+              <label class="btn btn-secondary btn-sm file-label">
+                Restore Backup (.json)
+                <input id="inputImportRestoreJson" type="file" accept=".json,application/json" hidden />
+              </label>
+              <button id="btnImportClearData" type="button" class="btn btn-danger btn-sm">Clear Data</button>
+            </div>
+          </div>
+        </div>
+
         <div class="import-top-grid">
           <!-- Template & Rules Card -->
           <div class="card">
             <div class="card-header-row">
               <div>
                 <h3>Athlete Import Template &amp; Rules</h3>
-                <p class="muted-text">Exact column schema: <code>Serial No, Lot, Name, DOB, Team, Category, Gender, Body Weight, Snatch 1, C&amp;J 1</code></p>
+                <p class="muted-text">Active column schema: <code id="templateSchemaPreview">Serial No, Lot, Name, DOB, Team, Category, CADET A, CADET B, YOUTH, JUNIOR, SENIOR, Body Weight, Snatch 1, C&amp;J 1</code></p>
               </div>
             </div>
 
             <ul class="rules-list">
               <li>Fill one athlete per row in the <strong>Athletes</strong> sheet.</li>
+              <li>Enter <strong>A</strong> for CADET A, <strong>B</strong> for CADET B, <strong>Y</strong> for YOUTH, <strong>J</strong> for JUNIOR, <strong>S</strong> for SENIOR (leave blank if not applicable).</li>
               <li><strong>Snatch 1</strong> = opening snatch weight (kg). <strong>C&amp;J 1</strong> = opening clean &amp; jerk weight (kg).</li>
               <li><strong>Opening weights are imported as PENDING, not judged lifts.</strong></li>
               <li>Leave opening weight blank if not yet declared.</li>
-              <li><strong>Category</strong> and <strong>Gender</strong> should be consistent across athletes.</li>
+              <li><strong>Category</strong> should be consistent across athletes (e.g. Women 59kg, Men 73kg).</li>
               <li><strong>Uploading again ADDS athletes</strong>; it does not update existing rows.</li>
-              <li>Use the website <strong>Clear Data</strong> option carefully after backing up if reimporting.</li>
+              <li>Use <strong>Backup to PC Hard Disk</strong> before using <strong>Clear Data</strong> if reimporting.</li>
             </ul>
 
             <div class="button-row">
@@ -302,13 +313,8 @@
             <label>Name *<input name="name" type="text" required placeholder="Full name" /></label>
             <label>DOB<input name="dob" type="date" /></label>
             <label>Team<input name="team" type="text" placeholder="Club / State" /></label>
-            <label>Category<input name="category" type="text" placeholder="e.g. 59kg" /></label>
-            <label>Gender
-              <select name="gender">
-                <option value="Women">Women</option>
-                <option value="Men">Men</option>
-              </select>
-            </label>
+            <label>Category<input name="category" type="text" placeholder="e.g. Women 59kg" /></label>
+            <div id="addAthleteDivisionFields" class="division-inline-fields"></div>
             <label>Body Weight (kg)<input name="bodyWeight" type="number" step="0.01" min="20" placeholder="58.4" /></label>
             <label>Snatch 1 (kg)<input name="snatch1" type="number" step="1" min="1" placeholder="Pending" /></label>
             <label>C&amp;J 1 (kg)<input name="cj1" type="number" step="1" min="1" placeholder="Pending" /></label>
@@ -328,21 +334,7 @@
           </div>
           <div class="table-scroll">
             <table class="data-table" id="rosterTable">
-              <thead>
-                <tr>
-                  <th>Serial No</th>
-                  <th>Lot</th>
-                  <th>Name</th>
-                  <th>DOB</th>
-                  <th>Team</th>
-                  <th>Category</th>
-                  <th>Gender</th>
-                  <th>Body Weight</th>
-                  <th>Snatch 1</th>
-                  <th>C&amp;J 1</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
+              <thead id="rosterHead"></thead>
               <tbody id="rosterBody"></tbody>
             </table>
           </div>
@@ -394,8 +386,8 @@
           <label>DOB<input name="dob" type="text" placeholder="YYYY-MM-DD" /></label>
           <label>Team<input name="team" type="text" /></label>
           <label>Category<input name="category" type="text" /></label>
-          <label>Gender<input name="gender" type="text" /></label>
-          <label class="span-2">Body Weight (kg)<input name="bodyWeight" type="number" step="0.01" /></label>
+          <label>Body Weight (kg)<input name="bodyWeight" type="number" step="0.01" /></label>
+          <div id="editAthleteDivisionFields" class="span-2 division-modal-fields"></div>
           <label>Snatch 1 (kg)<input name="snatch1" type="number" step="1" min="1" placeholder="Undeclared" /></label>
           <label>C&amp;J 1 (kg)<input name="cj1" type="number" step="1" min="1" placeholder="Undeclared" /></label>
           <label>Snatch 2 (kg)<input name="snatch2" type="number" step="1" min="1" placeholder="Undeclared" /></label>

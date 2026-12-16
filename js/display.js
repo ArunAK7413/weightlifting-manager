@@ -1,4 +1,4 @@
-import { ATTEMPT_STATUS, buildLiftingQueue, computeStandings } from './competition.js';
+import { ATTEMPT_STATUS, buildLiftingQueue, computeStandings, getActiveDivisions } from './competition.js';
 import {
   loadCloudConfig,
   normalizeFirebaseUrl,
@@ -52,9 +52,11 @@ function setLiveBadge(mode, text) {
 
 function getFilteredAthletes() {
   if (currentState.selectedGroup === 'ALL') return currentState.athletes;
-  return currentState.athletes.filter(
-    (a) => `${a.gender || 'Unspecified'} • ${a.category || 'Open'}` === currentState.selectedGroup
-  );
+  if (currentState.selectedGroup.startsWith('DIV:')) {
+    const divKey = currentState.selectedGroup.slice(4);
+    return currentState.athletes.filter((a) => Boolean(a.divisions?.[divKey]));
+  }
+  return currentState.athletes.filter((a) => (a.category || 'Open') === currentState.selectedGroup);
 }
 
 function showVerdictFlash(flash) {
@@ -85,7 +87,11 @@ function renderDisplay() {
   document.getElementById('dispCompetitionName').textContent =
     currentState.competitionName || 'Weightlifting Competition';
   document.getElementById('dispFilterPill').textContent =
-    currentState.selectedGroup === 'ALL' ? 'All Categories & Genders' : currentState.selectedGroup;
+    currentState.selectedGroup === 'ALL'
+      ? 'All Categories & Divisions'
+      : currentState.selectedGroup.startsWith('DIV:')
+      ? `Division: ${currentState.selectedGroup.slice(4).toUpperCase()}`
+      : currentState.selectedGroup;
   document.getElementById('dispDisciplinePill').textContent =
     currentState.activeDiscipline === 'snatch' ? 'SNATCH' : 'CLEAN & JERK';
 
@@ -108,7 +114,7 @@ function renderDisplay() {
         <div class="platform-eyebrow">ON PLATFORM • ${discLabel} ATTEMPT ${current.attemptNumber}</div>
         <h2 class="platform-name">${escapeHtml(current.athlete.name)}</h2>
         <div class="platform-meta">
-          ${escapeHtml(current.athlete.team || 'Unattached')} • ${escapeHtml(current.athlete.category || '—')} ${escapeHtml(current.athlete.gender || '')} • Lot #${current.athlete.lot ?? '—'}
+          ${escapeHtml(current.athlete.team || 'Unattached')} • ${escapeHtml(current.athlete.category || '—')} • Lot #${current.athlete.lot ?? '—'}
         </div>
       </div>
       <div class="platform-numbers">
@@ -162,9 +168,35 @@ function renderDisplay() {
     return (a.lot ?? 9999) - (b.lot ?? 9999);
   });
 
+  const activeDivs = getActiveDivisions(currentState.enabledDivisions);
+  const headEl = document.getElementById('dispScoreboardHead');
+  if (headEl) {
+    headEl.innerHTML = `
+      <tr>
+        <th>Rk</th>
+        <th>Lot</th>
+        <th class="align-left">Athlete</th>
+        <th class="align-left">Team</th>
+        <th class="align-left">Class</th>
+        ${activeDivs.map((d) => `<th>${escapeHtml(d.short)}</th>`).join('')}
+        <th>BW</th>
+        <th>Sn 1</th>
+        <th>Sn 2</th>
+        <th>Sn 3</th>
+        <th>Best Sn</th>
+        <th>C&amp;J 1</th>
+        <th>C&amp;J 2</th>
+        <th>C&amp;J 3</th>
+        <th>Best C&amp;J</th>
+        <th>Total</th>
+        <th>Sinclair</th>
+      </tr>
+    `;
+  }
+
   const body = document.getElementById('dispScoreboardBody');
   if (standings.length === 0) {
-    body.innerHTML = `<tr><td colspan="16" style="padding:28px;color:#94a3b8;">No athletes loaded in current view.</td></tr>`;
+    body.innerHTML = `<tr><td colspan="${15 + activeDivs.length}" style="padding:28px;color:#94a3b8;">No athletes loaded in current view.</td></tr>`;
     return;
   }
 
@@ -193,7 +225,8 @@ function renderDisplay() {
         <td class="mono">${a.lot ?? '—'}</td>
         <td class="align-left"><strong>${escapeHtml(a.name)}</strong></td>
         <td class="align-left">${escapeHtml(a.team || '—')}</td>
-        <td class="align-left">${escapeHtml(a.category || '—')} • ${escapeHtml(a.gender || '—')}</td>
+        <td class="align-left">${escapeHtml(a.category || '—')}</td>
+        ${activeDivs.map((d) => `<td class="mono">${escapeHtml(a.divisions?.[d.key] || '—')}</td>`).join('')}
         <td class="mono">${a.bodyWeight ?? '—'}</td>
         <td>${fmtAtt(a.snatch[0])}</td>
         <td>${fmtAtt(a.snatch[1])}</td>

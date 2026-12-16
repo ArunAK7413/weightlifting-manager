@@ -1,4 +1,4 @@
-import { ATTEMPT_STATUS } from './competition.js';
+import { ATTEMPT_STATUS, getActiveDivisions } from './competition.js';
 
 const encoder = new TextEncoder();
 
@@ -42,20 +42,40 @@ function formatAttemptCell(att) {
  * Generate a multi-page A4 Landscape PDF (842 x 595 pt) of the competition results.
  * Uses built-in Helvetica / Helvetica-Bold fonts with zero external dependencies.
  */
-export function generateResultsPdfBytes(standings, competitionName = 'Weightlifting Competition', filterLabel = 'All Categories & Genders') {
+export function generateResultsPdfBytes(
+  standings,
+  competitionName = 'Weightlifting Competition',
+  filterLabel = 'All Categories',
+  enabledDivisions = null
+) {
   const PAGE_W = 842;
   const PAGE_H = 595;
   const MARGIN_X = 24;
   const TABLE_W = PAGE_W - MARGIN_X * 2; // 794pt
 
+  const activeDivs = getActiveDivisions(enabledDivisions);
+  const divColW = 24;
+  const totalDivW = activeDivs.length * divColW;
+  const nameW = Math.max(76, 124 - Math.round(totalDivW * 0.6));
+  const teamW = Math.max(58, 86 - (totalDivW - Math.round(totalDivW * 0.6)));
+
+  const divCols = activeDivs.map((d) => ({
+    label: d.short.replace(' ', ''),
+    w: divColW,
+    align: 'center',
+    max: 4,
+    divKey: d.key,
+  }));
+
   // Columns summing to 794pt
   const COLS = [
-    { label: 'Rk', w: 26, align: 'center', max: 4 },
-    { label: 'Sr', w: 30, align: 'center', max: 5 },
-    { label: 'Lot', w: 28, align: 'center', max: 4 },
-    { label: 'Athlete Name', w: 120, align: 'left', max: 22 },
-    { label: 'Team', w: 86, align: 'left', max: 16 },
+    { label: 'Rk', w: 24, align: 'center', max: 4 },
+    { label: 'Sr', w: 26, align: 'center', max: 5 },
+    { label: 'Lot', w: 26, align: 'center', max: 4 },
+    { label: 'Athlete Name', w: nameW, align: 'left', max: Math.floor(nameW / 5.4) },
+    { label: 'Team', w: teamW, align: 'left', max: Math.floor(teamW / 5.4) },
     { label: 'Category', w: 68, align: 'left', max: 13 },
+    ...divCols,
     { label: 'BW', w: 34, align: 'right', max: 6 },
     { label: 'Sn 1', w: 36, align: 'center', max: 6 },
     { label: 'Sn 2', w: 36, align: 'center', max: 6 },
@@ -161,7 +181,8 @@ export function generateResultsPdfBytes(standings, competitionName = 'Weightlift
         { text: a.lot ?? '-' },
         { text: a.name || '-', bold: true },
         { text: a.team || '-' },
-        { text: `${a.category || '-'} ${a.gender || ''}`.trim() },
+        { text: a.category || '-' },
+        ...activeDivs.map((d) => ({ text: a.divisions?.[d.key] || '-', bold: Boolean(a.divisions?.[d.key]) })),
         { text: a.bodyWeight ?? '-' },
         formatAttemptCell(a.snatch[0]),
         formatAttemptCell(a.snatch[1]),

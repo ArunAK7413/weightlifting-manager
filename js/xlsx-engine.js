@@ -1,4 +1,9 @@
-import { TEMPLATE_HEADERS, TEMPLATE_INSTRUCTIONS } from './competition.js';
+import {
+  TEMPLATE_HEADERS,
+  TEMPLATE_INSTRUCTIONS,
+  getActiveDivisions,
+  getTemplateHeaders,
+} from './competition.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8');
@@ -540,7 +545,11 @@ const HEADER_ALIASES = {
   dob: ['dob', 'date of birth', 'birth date', 'birthdate'],
   team: ['team', 'club', 'state', 'country', 'affiliation'],
   category: ['category', 'weight class', 'class', 'wt class', 'weight category'],
-  gender: ['gender', 'sex', 'division'],
+  cadetA: ['cadet a', 'cadeta', 'cadet_a', 'cad a'],
+  cadetB: ['cadet b', 'cadetb', 'cadet_b', 'cad b'],
+  youth: ['youth', 'y'],
+  junior: ['junior', 'jr', 'j'],
+  senior: ['senior', 'sr', 's'],
   bodyWeight: ['body weight', 'bodyweight', 'bw', 'b.w.', 'b.w'],
   snatch1: ['snatch 1', 'snatch1', 'sn 1', 'sn1', 'opening snatch'],
   cj1: ['c&j 1', 'cj 1', 'cj1', 'c&j1', 'clean & jerk 1', 'clean and jerk 1', 'opening cj', 'opening c&j'],
@@ -614,7 +623,11 @@ function mapGridToAthleteRows(grid, fromExcel) {
       dob,
       team: getVal('team'),
       category: getVal('category'),
-      gender: getVal('gender'),
+      cadetA: getVal('cadetA'),
+      cadetB: getVal('cadetB'),
+      youth: getVal('youth'),
+      junior: getVal('junior'),
+      senior: getVal('senior'),
       bodyWeight: getVal('bodyWeight'),
       snatch1: getVal('snatch1'),
       cj1: getVal('cj1'),
@@ -626,11 +639,21 @@ function mapGridToAthleteRows(grid, fromExcel) {
 
 // ---------- Official Template Generators ----------
 
-export function generateTemplateXlsxBytes() {
+export function generateTemplateXlsxBytes(enabledDivisions) {
+  const activeDivs = getActiveDivisions(enabledDivisions);
+  const headers = getTemplateHeaders(enabledDivisions);
+  const sampleDivCodes = activeDivs.map((d, i) => (i === activeDivs.length - 1 ? d.code : ''));
+
   const athletesRows = [
-    TEMPLATE_HEADERS,
-    ['1', 12, 'Sample Athlete', '2001-05-14', 'Metro Club', '59kg', 'Women', 58.5, 80, 102],
+    headers,
+    ['1', 12, 'Sample Athlete', '2001-05-14', 'Metro Club', 'Women 59kg', ...sampleDivCodes, 58.5, 80, 102],
   ];
+
+  const divInstructionRows = activeDivs.map((d) => [
+    d.label,
+    `Enter "${d.code}" if competing in ${d.label}, otherwise leave blank`,
+  ]);
+
   const instructionsRows = [
     ['WEIGHTLIFTING ATHLETE IMPORT TEMPLATE'],
     [''],
@@ -642,8 +665,8 @@ export function generateTemplateXlsxBytes() {
     ['Name', 'Athlete full name (Required)'],
     ['DOB', 'Date of birth (YYYY-MM-DD)'],
     ['Team', 'Club, state, or federation'],
-    ['Category', 'Weight category (e.g., 59kg, 73kg) — keep consistent'],
-    ['Gender', 'Women / Men — keep consistent across athletes'],
+    ['Category', 'Weight category (e.g., Women 59kg, Men 73kg) — keep consistent'],
+    ...divInstructionRows,
     ['Body Weight', 'Official weigh-in body weight in kg'],
     ['Snatch 1', 'Opening snatch weight in kg (imported as PENDING, leave blank if undeclared)'],
     ['C&J 1', 'Opening clean & jerk weight in kg (imported as PENDING, leave blank if undeclared)'],
@@ -655,11 +678,12 @@ export function generateTemplateXlsxBytes() {
   ]);
 }
 
-export function generateTemplateCsvText() {
-  return serializeCsv([TEMPLATE_HEADERS]);
+export function generateTemplateCsvText(enabledDivisions) {
+  return serializeCsv([getTemplateHeaders(enabledDivisions)]);
 }
 
-export function generateResultsExportRows(standings) {
+export function generateResultsExportRows(standings, enabledDivisions) {
+  const activeDivs = getActiveDivisions(enabledDivisions);
   const headers = [
     'Rank',
     'Serial No',
@@ -668,7 +692,7 @@ export function generateResultsExportRows(standings) {
     'DOB',
     'Team',
     'Category',
-    'Gender',
+    ...activeDivs.map((d) => d.label),
     'Body Weight',
     'Snatch 1',
     'Snatch 2',
@@ -699,7 +723,7 @@ export function generateResultsExportRows(standings) {
     a.dob,
     a.team,
     a.category,
-    a.gender,
+    ...activeDivs.map((d) => a.divisions?.[d.key] || ''),
     a.bodyWeight ?? '',
     formatAttempt(a.snatch[0]),
     formatAttempt(a.snatch[1]),

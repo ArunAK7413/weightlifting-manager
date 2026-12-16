@@ -1,12 +1,13 @@
-import { createAthleteRecord, ATTEMPT_STATUS } from './competition.js';
+import { createAthleteRecord, ATTEMPT_STATUS, getDefaultEnabledDivisions } from './competition.js';
 
 const STORAGE_KEY = 'ironboard_wl_competition_v1';
 
 export function getDefaultState() {
   return {
-    version: 1,
+    version: 2,
     competitionName: 'Regional Weightlifting Championship',
     athletes: [],
+    enabledDivisions: getDefaultEnabledDivisions(),
     activeDiscipline: 'snatch', // 'snatch' | 'cj'
     selectedGroup: 'ALL',
     useCollars: true,
@@ -22,9 +23,14 @@ export function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return getDefaultState();
     const parsed = JSON.parse(raw);
+    const defaults = getDefaultState();
     return {
-      ...getDefaultState(),
+      ...defaults,
       ...parsed,
+      enabledDivisions: {
+        ...defaults.enabledDivisions,
+        ...(parsed.enabledDivisions || {}),
+      },
       athletes: Array.isArray(parsed.athletes) ? parsed.athletes : [],
     };
   } catch (err) {
@@ -57,6 +63,7 @@ export function createBackupPayload(state) {
     data: {
       competitionName: state.competitionName,
       athletes: state.athletes,
+      enabledDivisions: state.enabledDivisions || getDefaultEnabledDivisions(),
       activeDiscipline: state.activeDiscipline,
       selectedGroup: state.selectedGroup,
       useCollars: state.useCollars,
@@ -83,7 +90,7 @@ export function parseBackupPayload(jsonText) {
       dob: a.dob,
       team: a.team,
       category: a.category,
-      gender: a.gender,
+      divisions: a.divisions || {},
       bodyWeight: a.bodyWeight,
       createdAt: a.createdAt,
     }),
@@ -98,6 +105,10 @@ export function parseBackupPayload(jsonText) {
   return {
     competitionName: String(data.competitionName || 'Restored Competition'),
     athletes: sanitizedAthletes,
+    enabledDivisions: {
+      ...getDefaultEnabledDivisions(),
+      ...(data.enabledDivisions || {}),
+    },
     activeDiscipline: data.activeDiscipline === 'cj' ? 'cj' : 'snatch',
     selectedGroup: String(data.selectedGroup || 'ALL'),
     useCollars: data.useCollars !== undefined ? Boolean(data.useCollars) : true,
@@ -131,13 +142,13 @@ function sanitizeAttempt(att) {
  */
 export function createSampleAthletes() {
   const sampleRows = [
-    { serialNo: '1', lot: '12', name: 'Ananya Sharma', dob: '2001-04-18', team: 'Delhi Barbell', category: '59kg', gender: 'Women', bodyWeight: 58.4, snatch1: 82, cj1: 104 },
-    { serialNo: '2', lot: '5', name: 'Mei-Ling Chen', dob: '1999-11-02', team: 'Pacific AC', category: '59kg', gender: 'Women', bodyWeight: 58.7, snatch1: 85, cj1: 106 },
-    { serialNo: '3', lot: '19', name: 'Sofia Morales', dob: '2002-07-24', team: 'Atlas Club', category: '59kg', gender: 'Women', bodyWeight: 57.9, snatch1: 80, cj1: 100 },
-    { serialNo: '4', lot: '8', name: 'Priya Nair', dob: '2000-02-11', team: 'Southern Rail', category: '59kg', gender: 'Women', bodyWeight: 58.1, snatch1: '', cj1: 98 },
-    { serialNo: '5', lot: '3', name: 'Arjun Verma', dob: '1998-09-14', team: 'Services SC', category: '73kg', gender: 'Men', bodyWeight: 72.6, snatch1: 132, cj1: 165 },
-    { serialNo: '6', lot: '14', name: 'Liam O\'Connor', dob: '2000-05-30', team: 'Ironworks', category: '73kg', gender: 'Men', bodyWeight: 72.1, snatch1: 128, cj1: 160 },
-    { serialNo: '7', lot: '7', name: 'Kenji Takahashi', dob: '1997-12-09', team: 'Kansai WL', category: '73kg', gender: 'Men', bodyWeight: 72.8, snatch1: 135, cj1: 168 },
+    { serialNo: '1', lot: '12', name: 'Ananya Sharma', dob: '2001-04-18', team: 'Delhi Barbell', category: 'Women 59kg', senior: 'S', bodyWeight: 58.4, snatch1: 82, cj1: 104 },
+    { serialNo: '2', lot: '5', name: 'Mei-Ling Chen', dob: '1999-11-02', team: 'Pacific AC', category: 'Women 59kg', senior: 'S', bodyWeight: 58.7, snatch1: 85, cj1: 106 },
+    { serialNo: '3', lot: '19', name: 'Sofia Morales', dob: '2004-07-24', team: 'Atlas Club', category: 'Women 59kg', junior: 'J', senior: 'S', bodyWeight: 57.9, snatch1: 80, cj1: 100 },
+    { serialNo: '4', lot: '8', name: 'Priya Nair', dob: '2005-02-11', team: 'Southern Rail', category: 'Women 59kg', youth: 'Y', junior: 'J', bodyWeight: 58.1, snatch1: '', cj1: 98 },
+    { serialNo: '5', lot: '3', name: 'Arjun Verma', dob: '2000-09-14', team: 'Services SC', category: 'Men 73kg', senior: 'S', bodyWeight: 72.6, snatch1: 132, cj1: 165 },
+    { serialNo: '6', lot: '14', name: 'Liam O\'Connor', dob: '2003-05-30', team: 'Ironworks', category: 'Men 73kg', junior: 'J', bodyWeight: 72.1, snatch1: 128, cj1: 160 },
+    { serialNo: '7', lot: '7', name: 'Kenji Takahashi', dob: '1999-12-09', team: 'Kansai WL', category: 'Men 73kg', senior: 'S', bodyWeight: 72.8, snatch1: 135, cj1: 168 },
   ];
   return sampleRows.map((r) => createAthleteRecord(r));
 }

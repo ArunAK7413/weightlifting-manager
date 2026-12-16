@@ -5,27 +5,56 @@
  * Sinclair coefficients, and IWF barbell plate loading calculations.
  */
 
-export const TEMPLATE_HEADERS = [
-  'Serial No',
-  'Lot',
-  'Name',
-  'DOB',
-  'Team',
-  'Category',
-  'Gender',
-  'Body Weight',
-  'Snatch 1',
-  'C&J 1',
+export const AGE_DIVISIONS = [
+  { key: 'cadetA', label: 'CADET A', short: 'CAD A', code: 'A' },
+  { key: 'cadetB', label: 'CADET B', short: 'CAD B', code: 'B' },
+  { key: 'youth', label: 'YOUTH', short: 'YOUTH', code: 'Y' },
+  { key: 'junior', label: 'JUNIOR', short: 'JR', code: 'J' },
+  { key: 'senior', label: 'SENIOR', short: 'SR', code: 'S' },
 ];
+
+export function getDefaultEnabledDivisions() {
+  return {
+    cadetA: true,
+    cadetB: true,
+    youth: true,
+    junior: true,
+    senior: true,
+  };
+}
+
+export function getActiveDivisions(enabledDivisions) {
+  if (!enabledDivisions) return AGE_DIVISIONS;
+  return AGE_DIVISIONS.filter((d) => enabledDivisions[d.key] !== false);
+}
+
+export function getTemplateHeaders(enabledDivisions) {
+  const activeDivs = getActiveDivisions(enabledDivisions);
+  return [
+    'Serial No',
+    'Lot',
+    'Name',
+    'DOB',
+    'Team',
+    'Category',
+    ...activeDivs.map((d) => d.label),
+    'Body Weight',
+    'Snatch 1',
+    'C&J 1',
+  ];
+}
+
+export const TEMPLATE_HEADERS = getTemplateHeaders();
 
 export const TEMPLATE_INSTRUCTIONS = [
   'WEIGHTLIFTING ATHLETE IMPORT TEMPLATE',
   'Fill one athlete per row in the Athletes sheet.',
+  'Enter A for CADET A, B for CADET B, Y for YOUTH, J for JUNIOR, S for SENIOR (leave blank if not applicable).',
   'Snatch 1 = opening snatch weight in kilograms.',
   'C&J 1 = opening clean and jerk weight in kilograms.',
   'Opening weights are imported as PENDING, not judged lifts.',
   'Leave opening weight blank if not yet declared.',
-  'Category and Gender should be consistent across athletes.',
+  'Category should be consistent across athletes (e.g. Women 59kg, Men 73kg).',
   'Uploading again ADDS athletes; it does not update existing rows.',
   'Use the website Clear Data option carefully after backing up if reimporting.',
 ];
@@ -73,25 +102,30 @@ export function generateId() {
   return 'ath_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
 }
 
-/**
- * Normalize a Gender label for consistency checks without destroying user intent.
- */
-export function canonicalGender(raw) {
-  const val = String(raw || '').trim();
-  if (!val) return '';
-  const low = val.toLowerCase();
-  if (['f', 'female', 'w', 'women', 'woman', 'girls', 'girl'].includes(low)) return 'Women';
-  if (['m', 'male', 'men', 'man', 'boys', 'boy'].includes(low)) return 'Men';
-  return val;
+export function normalizeDivisionCode(rawVal, expectedCode) {
+  const str = String(rawVal ?? '').trim().toUpperCase();
+  if (!str) return '';
+  if (str === expectedCode || ['YES', 'TRUE', '1', 'X', '✓'].includes(str)) {
+    return expectedCode;
+  }
+  return str;
 }
 
 /**
- * Normalize Category formatting (e.g. "59 kg" -> "59kg", "87+ kg" -> "+87kg" / keeps consistent spacing).
+ * Infer whether athlete uses Women's (15kg) or Men's (20kg) bar/Sinclair from Category text.
+ */
+export function inferIsWomen(categoryOrGender) {
+  const low = String(categoryOrGender || '').toLowerCase();
+  return /\b(women|woman|female|girls|girl|w)\b/.test(low) || /^w\s*\d+/i.test(low);
+}
+
+/**
+ * Normalize Category formatting (e.g. "59 kg" -> "59kg").
  */
 export function canonicalCategory(raw) {
   const val = String(raw || '').trim();
   if (!val) return '';
-  return val.replace(/\s+/g, '').replace(/kg$/i, 'kg');
+  return val.replace(/\s+/g, ' ').replace(/\s*kg$/i, 'kg');
 }
 
 /**
@@ -111,7 +145,13 @@ export function createAthleteRecord(raw) {
     dob: String(raw.dob ?? '').trim(),
     team: String(raw.team ?? '').trim(),
     category: String(raw.category ?? '').trim(),
-    gender: String(raw.gender ?? '').trim(),
+    divisions: {
+      cadetA: normalizeDivisionCode(raw.divisions?.cadetA ?? raw.cadetA, 'A'),
+      cadetB: normalizeDivisionCode(raw.divisions?.cadetB ?? raw.cadetB, 'B'),
+      youth: normalizeDivisionCode(raw.divisions?.youth ?? raw.youth, 'Y'),
+      junior: normalizeDivisionCode(raw.divisions?.junior ?? raw.junior, 'J'),
+      senior: normalizeDivisionCode(raw.divisions?.senior ?? raw.senior, 'S'),
+    },
     bodyWeight: parseOptionalNumber(raw.bodyWeight),
     snatch: [
       createEmptyAttempt(snatch1),
@@ -128,36 +168,26 @@ export function createAthleteRecord(raw) {
 }
 
 /**
- * Validate imported rows and check Category & Gender consistency across existing + new athletes.
+ * Validate imported rows and check Category & Division code consistency across existing + new athletes.
  */
-export function analyzeImportRows(rawRows, existingAthletes = []) {
+export function analyzeImportRows(rawRows, existingAthletes = [], enabledDivisions = null) {
   const warnings = [];
   const validRows = [];
   const skippedRows = [];
+  const activeDivs = getActiveDivisions(enabledDivisions);
 
-  const genderVariants = new Map(); // canonical -> Set of raw strings
   const categoryVariants = new Map(); // lowercase -> Set of raw strings
-  const categoryGenders = new Map(); // category -> Set of canonical genders
 
-  const registerConsistency = (cat, gen) => {
-    if (gen) {
-      const cGen = canonicalGender(gen);
-      if (!genderVariants.has(cGen)) genderVariants.set(cGen, new Set());
-      genderVariants.get(cGen).add(gen.trim());
-    }
+  const registerConsistency = (cat) => {
     if (cat) {
       const cCat = canonicalCategory(cat).toLowerCase();
       if (!categoryVariants.has(cCat)) categoryVariants.set(cCat, new Set());
       categoryVariants.get(cCat).add(cat.trim());
-      if (gen) {
-        if (!categoryGenders.has(cCat)) categoryGenders.set(cCat, new Set());
-        categoryGenders.get(cCat).add(canonicalGender(gen));
-      }
     }
   };
 
   for (const a of existingAthletes) {
-    registerConsistency(a.category, a.gender);
+    registerConsistency(a.category);
   }
 
   const existingSerials = new Set(
@@ -180,13 +210,17 @@ export function analyzeImportRows(rawRows, existingAthletes = []) {
     const serialNo = String(row.serialNo ?? '').trim();
     const lot = parseOptionalNumber(row.lot);
     const category = String(row.category ?? '').trim();
-    const gender = String(row.gender ?? '').trim();
 
     if (!category) {
       warnings.push(`Row ${lineNum} (${name}): Missing Category.`);
     }
-    if (!gender) {
-      warnings.push(`Row ${lineNum} (${name}): Missing Gender.`);
+
+    // Check division codes on enabled divisions
+    for (const div of activeDivs) {
+      const rawDiv = String(row[div.key] ?? '').trim();
+      if (rawDiv && normalizeDivisionCode(rawDiv, div.code) !== div.code) {
+        warnings.push(`Row ${lineNum} (${name}): ${div.label} has "${rawDiv}" (expected "${div.code}" or blank).`);
+      }
     }
 
     if (serialNo && existingSerials.has(serialNo)) {
@@ -207,33 +241,14 @@ export function analyzeImportRows(rawRows, existingAthletes = []) {
       }
     }
 
-    registerConsistency(category, gender);
+    registerConsistency(category);
     validRows.push(createAthleteRecord(row));
   });
 
-  // Check Gender consistency
-  for (const [canon, variants] of genderVariants.entries()) {
-    if (variants.size > 1) {
-      warnings.push(
-        `Inconsistent Gender formatting for "${canon}": found ${Array.from(variants).map((v) => `"${v}"`).join(', ')}.`
-      );
-    }
-  }
-
-  // Check Category consistency
   for (const [, variants] of categoryVariants.entries()) {
     if (variants.size > 1) {
       warnings.push(
         `Inconsistent Category formatting: found ${Array.from(variants).map((v) => `"${v}"`).join(', ')}.`
-      );
-    }
-  }
-
-  // Check if same Category mixes Men & Women (warning only, since youth/open events sometimes share classes)
-  for (const [cat, gens] of categoryGenders.entries()) {
-    if (gens.size > 1) {
-      warnings.push(
-        `Category "${cat}" contains multiple genders (${Array.from(gens).join(', ')}). Verify Category and Gender consistency.`
       );
     }
   }
@@ -364,10 +379,9 @@ export function getBestLift(attempts) {
 /**
  * IWF 2021-2024 Sinclair coefficient calculation.
  */
-export function calculateSinclair(total, bodyWeight, gender) {
+export function calculateSinclair(total, bodyWeight, categoryOrGender) {
   if (!total || total <= 0 || !bodyWeight || bodyWeight <= 0) return 0;
-  const g = canonicalGender(gender);
-  const isWomen = g === 'Women';
+  const isWomen = inferIsWomen(categoryOrGender);
   const A = isWomen ? 0.787004341 : 0.722762521;
   const B = isWomen ? 153.755 : 193.609;
   if (bodyWeight >= B) return Math.round(total * 100) / 100;
@@ -377,7 +391,7 @@ export function calculateSinclair(total, bodyWeight, gender) {
 }
 
 /**
- * Compute athlete totals and rankings grouped by (Gender + Category).
+ * Compute athlete totals and rankings grouped by Category.
  */
 export function computeStandings(athletes) {
   const enriched = athletes.map((athlete) => {
@@ -385,7 +399,7 @@ export function computeStandings(athletes) {
     const cj = getBestLift(athlete.cj);
     const total = sn.bestWeight > 0 && cj.bestWeight > 0 ? sn.bestWeight + cj.bestWeight : 0;
     const totalSeq = total > 0 ? Math.max(sn.bestSeq, cj.bestSeq) : Infinity;
-    const sinclair = calculateSinclair(total, athlete.bodyWeight, athlete.gender);
+    const sinclair = calculateSinclair(total, athlete.bodyWeight, athlete.category);
 
     // Bombed out detection: finished snatch with 0 or finished cj with 0
     const bombedSnatch = sn.allDone && sn.bestWeight === 0;
@@ -401,7 +415,7 @@ export function computeStandings(athletes) {
       totalSeq,
       sinclair,
       bombedOut: bombedSnatch || bombedCJ,
-      groupKey: `${athlete.gender || 'Unspecified'} • ${athlete.category || 'Open'}`,
+      groupKey: athlete.category || 'Open',
       rank: null,
       snatchRank: null,
       cjRank: null,
@@ -442,8 +456,8 @@ export function computeStandings(athletes) {
  * Calculate IWF barbell plate loading per side.
  * Men's bar = 20kg, Women's bar = 15kg. Competition collars = 2.5kg each (5kg pair).
  */
-export function calculateBarbellPlates(targetWeight, gender, useCollars = true) {
-  const isWomen = canonicalGender(gender) === 'Women';
+export function calculateBarbellPlates(targetWeight, categoryOrGender, useCollars = true) {
+  const isWomen = inferIsWomen(categoryOrGender);
   const barWeight = isWomen ? 15 : 20;
   const collarWeight = useCollars ? 5 : 0;
   const baseWeight = barWeight + collarWeight;

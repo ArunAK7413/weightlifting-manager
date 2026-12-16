@@ -1,11 +1,14 @@
 import {
+  AGE_DIVISIONS,
   ATTEMPT_STATUS,
   analyzeImportRows,
   buildLiftingQueue,
   calculateBarbellPlates,
   computeStandings,
   createAthleteRecord,
+  getActiveDivisions,
   getMinAllowedWeight,
+  getTemplateHeaders,
   parseOptionalNumber,
   parseOptionalWeight,
 } from './competition.js';
@@ -277,9 +280,19 @@ function pushUndoSnapshot(label) {
 
 function getFilteredAthletes() {
   if (state.selectedGroup === 'ALL') return state.athletes;
-  return state.athletes.filter(
-    (a) => `${a.gender || 'Unspecified'} • ${a.category || 'Open'}` === state.selectedGroup
-  );
+  if (state.selectedGroup.startsWith('DIV:')) {
+    const divKey = state.selectedGroup.slice(4);
+    return state.athletes.filter((a) => Boolean(a.divisions?.[divKey]));
+  }
+  return state.athletes.filter((a) => (a.category || 'Open') === state.selectedGroup);
+}
+
+function formatDivisionSummary(athlete) {
+  const activeDivs = getActiveDivisions(state.enabledDivisions);
+  const codes = activeDivs
+    .map((d) => athlete.divisions?.[d.key])
+    .filter(Boolean);
+  return codes.length ? codes.join('/') : '';
 }
 
 // ---------- Clock Management ----------
@@ -369,18 +382,33 @@ function renderHeaderAndContext() {
     soundBtn.textContent = state.soundEnabled ? '🔊 Sound On' : '🔇 Muted';
   }
 
-  // Group dropdown options
+  // Group & Division dropdown options
   const groupSelect = document.getElementById('groupFilterSelect');
-  const groups = Array.from(
-    new Set(state.athletes.map((a) => `${a.gender || 'Unspecified'} • ${a.category || 'Open'}`))
+  const activeDivs = getActiveDivisions(state.enabledDivisions);
+  const divOptions = activeDivs.map((d) => ({
+    value: `DIV:${d.key}`,
+    label: `Division: ${d.label} (${d.code})`,
+  }));
+  const categories = Array.from(
+    new Set(state.athletes.map((a) => a.category || 'Open'))
   ).sort();
-  if (state.selectedGroup !== 'ALL' && !groups.includes(state.selectedGroup)) {
+  const validValues = new Set(['ALL', ...divOptions.map((o) => o.value), ...categories]);
+  if (!validValues.has(state.selectedGroup)) {
     state.selectedGroup = 'ALL';
   }
   groupSelect.innerHTML =
-    `<option value="ALL">All Categories & Genders (${state.athletes.length})</option>` +
-    groups
-      .map((g) => `<option value="${escapeHtml(g)}" ${state.selectedGroup === g ? 'selected' : ''}>${escapeHtml(g)}</option>`)
+    `<option value="ALL">All Categories & Divisions (${state.athletes.length})</option>` +
+    divOptions
+      .map(
+        (o) =>
+          `<option value="${escapeHtml(o.value)}" ${state.selectedGroup === o.value ? 'selected' : ''}>${escapeHtml(o.label)}</option>`
+      )
+      .join('') +
+    categories
+      .map(
+        (c) =>
+          `<option value="${escapeHtml(c)}" ${state.selectedGroup === c ? 'selected' : ''}>${escapeHtml(c)}</option>`
+      )
       .join('');
 
   // Discipline buttons
@@ -478,7 +506,8 @@ function renderStageTab() {
 function renderCurrentLifterSpotlight(current) {
   const { athlete, discipline, attemptIndex, weight } = current;
   const attempts = athlete[discipline];
-  const platePlan = calculateBarbellPlates(weight, athlete.gender, state.useCollars);
+  const platePlan = calculateBarbellPlates(weight, athlete.category, state.useCollars);
+  const divSummary = formatDivisionSummary(athlete);
 
   const minCurrentWeight = getMinAllowedWeight(athlete, discipline, attemptIndex);
   const attemptCardsHtml = attempts
@@ -528,7 +557,7 @@ function renderCurrentLifterSpotlight(current) {
         <h2 class="lifter-name">${escapeHtml(athlete.name)}</h2>
         <div class="lifter-meta">
           <span class="meta-chip"><strong>${escapeHtml(athlete.team || 'Unattached')}</strong></span>
-          <span class="meta-chip">${escapeHtml(athlete.gender || '—')} • ${escapeHtml(athlete.category || '—')}</span>
+          <span class="meta-chip">${escapeHtml(athlete.category || '—')}${divSummary ? ` • ${escapeHtml(divSummary)}` : ''}</span>
           <span class="meta-chip mono">Lot #${athlete.lot ?? '—'}</span>
           <span class="meta-chip mono">Serial ${escapeHtml(athlete.serialNo || '—')}</span>
           <span class="meta-chip mono">BW ${athlete.bodyWeight ? athlete.bodyWeight + ' kg' : '—'}</span>
@@ -836,7 +865,7 @@ function renderUndeclaredPanel(undeclared) {
       <div class="undeclared-row">
         <div>
           <strong>${escapeHtml(item.athlete.name)}</strong>
-          <span class="muted-text">• ${escapeHtml(item.athlete.category || '')} ${escapeHtml(item.athlete.gender || '')} • Attempt ${item.attemptNumber} (Min ${minW} kg)</span>
+          <span class="muted-text">• ${escapeHtml(item.athlete.category || '')} • Attempt ${item.attemptNumber} (Min ${minW} kg)</span>
         </div>
         <form class="undeclared-declare-form" data-id="${escapeHtml(item.athlete.id)}" data-disc="${item.discipline}" data-idx="${item.attemptIndex}">
           <input type="number" min="${minW}" step="1" placeholder="Min ${minW}kg" class="input-control mono" required />
@@ -902,7 +931,7 @@ function renderLiftingQueue(queue) {
           <div class="queue-info">
             <div class="queue-name">${escapeHtml(item.athlete.name)}</div>
             <div class="queue-sub">
-              ${badge} • Att ${item.attemptNumber} • Lot ${item.athlete.lot ?? '—'} • ${escapeHtml(item.athlete.category || '')} ${escapeHtml(item.athlete.gender || '')}
+              ${badge} • Att ${item.attemptNumber} • Lot ${item.athlete.lot ?? '—'} • ${escapeHtml(item.athlete.category || '')}
             </div>
           </div>
           <button class="queue-weight-btn mono" data-queue-edit="${escapeHtml(item.athlete.id)}|${item.discipline}|${item.attemptIndex}" title="Click to change weight">
@@ -928,12 +957,39 @@ function renderScoreboardTab() {
   const filtered = getFilteredAthletes();
   const standings = computeStandings(filtered);
   const query = (document.getElementById('scoreboardSearch').value || '').trim().toLowerCase();
+  const activeDivs = getActiveDivisions(state.enabledDivisions);
 
   renderPodiums(standings);
 
+  // Dynamic Scoreboard Header (hides disabled division columns)
+  const head = document.getElementById('scoreboardHead');
+  head.innerHTML = `
+    <tr>
+      <th>Rank</th>
+      <th>Serial</th>
+      <th>Lot</th>
+      <th>Name</th>
+      <th>Team</th>
+      <th>Category</th>
+      ${activeDivs.map((d) => `<th>${escapeHtml(d.label)}</th>`).join('')}
+      <th>BW</th>
+      <th>Sn 1</th>
+      <th>Sn 2</th>
+      <th>Sn 3</th>
+      <th>Best Sn</th>
+      <th>C&amp;J 1</th>
+      <th>C&amp;J 2</th>
+      <th>C&amp;J 3</th>
+      <th>Best C&amp;J</th>
+      <th>Total</th>
+      <th>Sinclair</th>
+    </tr>
+  `;
+
   const visible = standings.filter((a) => {
     if (!query) return true;
-    return [a.name, a.team, a.serialNo, String(a.lot ?? ''), a.category, a.gender]
+    const divCodes = activeDivs.map((d) => a.divisions?.[d.key] || '').join(' ');
+    return [a.name, a.team, a.serialNo, String(a.lot ?? ''), a.category, divCodes]
       .join(' ')
       .toLowerCase()
       .includes(query);
@@ -950,8 +1006,9 @@ function renderScoreboardTab() {
   });
 
   const body = document.getElementById('scoreboardBody');
+  const colSpan = 16 + activeDivs.length;
   if (visible.length === 0) {
-    body.innerHTML = `<tr><td colspan="17" class="muted-text" style="text-align:center;padding:24px;">No athletes match the current filter.</td></tr>`;
+    body.innerHTML = `<tr><td colspan="${colSpan}" class="muted-text" style="text-align:center;padding:24px;">No athletes match the current filter.</td></tr>`;
     return;
   }
 
@@ -974,15 +1031,23 @@ function renderScoreboardTab() {
   };
 
   body.innerHTML = visible
-    .map(
-      (a) => `
+    .map((a) => {
+      const divCells = activeDivs
+        .map((d) => {
+          const val = a.divisions?.[d.key] || '';
+          return `<td>${val ? `<span class="div-code-pill mono">${escapeHtml(val)}</span>` : `<span class="div-code-empty">—</span>`}</td>`;
+        })
+        .join('');
+
+      return `
       <tr>
         <td class="mono"><strong>${a.rank ?? (a.bombedOut ? 'NM' : '—')}</strong></td>
         <td class="mono">${escapeHtml(a.serialNo || '—')}</td>
         <td class="mono">${a.lot ?? '—'}</td>
         <td><strong>${escapeHtml(a.name)}</strong></td>
         <td>${escapeHtml(a.team || '—')}</td>
-        <td>${escapeHtml(a.category || '—')} • ${escapeHtml(a.gender || '—')}</td>
+        <td>${escapeHtml(a.category || '—')}</td>
+        ${divCells}
         <td class="mono">${a.bodyWeight ?? '—'}</td>
         <td>${renderAttemptBtn(a.id, 'snatch', 0, a.snatch[0])}</td>
         <td>${renderAttemptBtn(a.id, 'snatch', 1, a.snatch[1])}</td>
@@ -995,8 +1060,8 @@ function renderScoreboardTab() {
         <td class="mono"><strong>${a.total || '—'}</strong></td>
         <td class="mono">${a.sinclair || '—'}</td>
       </tr>
-    `
-    )
+    `;
+    })
     .join('');
 
   body.querySelectorAll('[data-edit-att]').forEach((btn) => {
@@ -1062,11 +1127,54 @@ function renderPodiums(standings) {
 // ---------- Import & Roster Tab ----------
 
 function renderImportRosterTab() {
+  const activeDivs = getActiveDivisions(state.enabledDivisions);
+
+  // Sync division toggle button states
+  document.querySelectorAll('#divisionToggleGroup [data-div-key]').forEach((btn) => {
+    const key = btn.dataset.divKey;
+    btn.classList.toggle('active', state.enabledDivisions?.[key] !== false);
+  });
+
+  // Update active template schema preview
+  const schemaEl = document.getElementById('templateSchemaPreview');
+  if (schemaEl) {
+    schemaEl.textContent = getTemplateHeaders(state.enabledDivisions).join(', ');
+  }
+
+  // Render Add Single Athlete division inputs (only enabled divisions)
+  const addDivBox = document.getElementById('addAthleteDivisionFields');
+  if (addDivBox) {
+    addDivBox.innerHTML = activeDivs
+      .map(
+        (d) =>
+          `<label>${escapeHtml(d.label)} (${d.code})<input name="div_${d.key}" type="text" maxlength="4" placeholder="${d.code} or blank" /></label>`
+      )
+      .join('');
+  }
+
+  // Render dynamic Roster Table header
+  const rosterHead = document.getElementById('rosterHead');
+  rosterHead.innerHTML = `
+    <tr>
+      <th>Serial No</th>
+      <th>Lot</th>
+      <th>Name</th>
+      <th>DOB</th>
+      <th>Team</th>
+      <th>Category</th>
+      ${activeDivs.map((d) => `<th>${escapeHtml(d.label)}</th>`).join('')}
+      <th>Body Weight</th>
+      <th>Snatch 1</th>
+      <th>C&amp;J 1</th>
+      <th>Actions</th>
+    </tr>
+  `;
+
   document.getElementById('rosterTotalInline').textContent = String(state.athletes.length);
   const body = document.getElementById('rosterBody');
 
   if (state.athletes.length === 0) {
-    body.innerHTML = `<tr><td colspan="11" class="muted-text" style="text-align:center;padding:24px;">No athletes imported yet. Download a template or load sample athletes above.</td></tr>`;
+    body.innerHTML = `<tr><td colspan="${10 + activeDivs.length}" class="muted-text" style="text-align:center;padding:24px;">No athletes imported yet. Download a template or load sample athletes above.</td></tr>`;
     return;
   }
 
@@ -1079,6 +1187,12 @@ function renderImportRosterTab() {
         const cls = att.status === ATTEMPT_STATUS.GOOD ? 'good' : att.status === ATTEMPT_STATUS.NO_LIFT ? 'nolift' : 'pending';
         return `<span class="att-cell ${cls} mono">${att.weight} (${att.status})</span>`;
       };
+      const divCells = activeDivs
+        .map((d) => {
+          const val = a.divisions?.[d.key] || '';
+          return `<td>${val ? `<span class="div-code-pill mono">${escapeHtml(val)}</span>` : `<span class="div-code-empty">—</span>`}</td>`;
+        })
+        .join('');
 
       return `
         <tr>
@@ -1088,7 +1202,7 @@ function renderImportRosterTab() {
           <td class="mono">${escapeHtml(a.dob || '—')}</td>
           <td>${escapeHtml(a.team || '—')}</td>
           <td>${escapeHtml(a.category || '—')}</td>
-          <td>${escapeHtml(a.gender || '—')}</td>
+          ${divCells}
           <td class="mono">${a.bodyWeight ?? '—'}</td>
           <td>${fmtOpen(sn1)}</td>
           <td>${fmtOpen(cj1)}</td>
@@ -1137,7 +1251,7 @@ async function handleImportFile(file) {
       rawRows = parseCsvText(text);
     }
 
-    const analysis = analyzeImportRows(rawRows, state.athletes);
+    const analysis = analyzeImportRows(rawRows, state.athletes, state.enabledDivisions);
     pendingImport = {
       fileName: file.name,
       sheetName,
@@ -1167,6 +1281,7 @@ function renderImportPreview() {
           .join('')}${warnings.length > 8 ? `<li>...and ${warnings.length - 8} more</li>` : ''}</ul></div>`
       : '';
 
+  const activeDivs = getActiveDivisions(state.enabledDivisions);
   const previewRowsHtml = validRows
     .slice(0, 5)
     .map(
@@ -1176,7 +1291,7 @@ function renderImportPreview() {
           <td>${a.lot ?? ''}</td>
           <td>${escapeHtml(a.name)}</td>
           <td>${escapeHtml(a.category)}</td>
-          <td>${escapeHtml(a.gender)}</td>
+          ${activeDivs.map((d) => `<td>${escapeHtml(a.divisions?.[d.key] || '—')}</td>`).join('')}
           <td>${a.snatch[0].weight !== null ? `${a.snatch[0].weight}kg (PENDING)` : 'Undeclared'}</td>
           <td>${a.cj[0].weight !== null ? `${a.cj[0].weight}kg (PENDING)` : 'Undeclared'}</td>
         </tr>`
@@ -1198,7 +1313,7 @@ function renderImportPreview() {
       validRows.length > 0
         ? `<div class="table-scroll" style="margin:10px 0;">
             <table class="data-table">
-              <thead><tr><th>Serial</th><th>Lot</th><th>Name</th><th>Category</th><th>Gender</th><th>Snatch 1</th><th>C&amp;J 1</th></tr></thead>
+              <thead><tr><th>Serial</th><th>Lot</th><th>Name</th><th>Category</th>${activeDivs.map((d) => `<th>${escapeHtml(d.label)}</th>`).join('')}<th>Snatch 1</th><th>C&amp;J 1</th></tr></thead>
               <tbody>${previewRowsHtml}</tbody>
             </table>
            </div>`
@@ -1241,15 +1356,43 @@ function closeClearModal() {
   document.getElementById('clearDataModal').classList.add('hidden');
 }
 
-function downloadJsonBackup() {
+async function downloadJsonBackup(useDiskPicker = false) {
   const payload = createBackupPayload(state);
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const jsonText = JSON.stringify(payload, null, 2);
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-  downloadBlob(blob, `weightlifting-backup-${stamp}.json`);
+  const filename = `weightlifting-backup-${stamp}.json`;
+
+  if (useDiskPicker && typeof window.showSaveFilePicker === 'function') {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [
+          {
+            description: 'JSON Competition Backup',
+            accept: { 'application/json': ['.json'] },
+          },
+        ],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(jsonText);
+      await writable.close();
+      state.lastBackupAt = new Date().toISOString();
+      saveState(state);
+      renderHeaderAndContext();
+      showToast('Backup saved to your PC hard disk.', 'success');
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      // Fall back to standard browser download to PC Downloads folder
+    }
+  }
+
+  const blob = new Blob([jsonText], { type: 'application/json' });
+  downloadBlob(blob, filename);
   state.lastBackupAt = new Date().toISOString();
   saveState(state);
   renderHeaderAndContext();
-  showToast('JSON backup downloaded.', 'success');
+  showToast('JSON backup saved to your PC Downloads folder.', 'success');
 }
 
 function openEditAthleteModal(athleteId) {
@@ -1263,8 +1406,18 @@ function openEditAthleteModal(athleteId) {
   form.elements.dob.value = ath.dob;
   form.elements.team.value = ath.team;
   form.elements.category.value = ath.category;
-  form.elements.gender.value = ath.gender;
   form.elements.bodyWeight.value = ath.bodyWeight ?? '';
+
+  const activeDivs = getActiveDivisions(state.enabledDivisions);
+  const editDivBox = document.getElementById('editAthleteDivisionFields');
+  if (editDivBox) {
+    editDivBox.innerHTML = activeDivs
+      .map(
+        (d) =>
+          `<label>${escapeHtml(d.label)} (${d.code})<input name="div_${d.key}" type="text" maxlength="4" value="${escapeHtml(ath.divisions?.[d.key] || '')}" placeholder="${d.code}" /></label>`
+      )
+      .join('');
+  }
 
   [0, 1, 2].forEach((idx) => {
     const snField = form.elements[`snatch${idx + 1}`];
@@ -1375,9 +1528,12 @@ function initEvents() {
   document.getElementById('btnLoadSampleFromStage').addEventListener('click', loadSampleFn);
   document.getElementById('btnLoadSample').addEventListener('click', loadSampleFn);
 
-  // Backup / Restore / Clear Data
-  document.getElementById('btnBackupJson').addEventListener('click', downloadJsonBackup);
-  document.getElementById('inputRestoreJson').addEventListener('change', async (e) => {
+  // Backup / Restore / Clear Data (topbar + Athletes & Import page)
+  document.getElementById('btnBackupJson').addEventListener('click', () => downloadJsonBackup(true));
+  document.getElementById('btnImportBackupDisk').addEventListener('click', () => downloadJsonBackup(true));
+  document.getElementById('btnImportClearData').addEventListener('click', openClearModal);
+
+  const handleRestoreFile = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     try {
@@ -1392,6 +1548,26 @@ function initEvents() {
     } finally {
       e.target.value = '';
     }
+  };
+  document.getElementById('inputRestoreJson').addEventListener('change', handleRestoreFile);
+  document.getElementById('inputImportRestoreJson').addEventListener('change', handleRestoreFile);
+
+  // Division Enable / Disable buttons
+  document.querySelectorAll('#divisionToggleGroup [data-div-key]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.divKey;
+      const current = state.enabledDivisions?.[key] !== false;
+      state.enabledDivisions = {
+        ...state.enabledDivisions,
+        [key]: !current,
+      };
+      const divInfo = AGE_DIVISIONS.find((d) => d.key === key);
+      showToast(
+        `${divInfo?.label || key} ${!current ? 'enabled' : 'hidden'} in templates, Import & Scoreboard.`,
+        'info'
+      );
+      persistAndRender();
+    });
   });
 
   document.getElementById('btnOpenClearModal').addEventListener('click', openClearModal);
@@ -1520,7 +1696,7 @@ function initEvents() {
 
   document.getElementById('btnExportResultsXlsx').addEventListener('click', () => {
     const standings = computeStandings(getFilteredAthletes());
-    const resultRows = generateResultsExportRows(standings);
+    const resultRows = generateResultsExportRows(standings, state.enabledDivisions);
     const bytes = buildXlsxBytes([{ name: 'Results', rows: resultRows, boldFirstRow: true }]);
     downloadBlob(
       new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
@@ -1531,33 +1707,33 @@ function initEvents() {
 
   document.getElementById('btnExportResultsCsv').addEventListener('click', () => {
     const standings = computeStandings(getFilteredAthletes());
-    const csv = serializeCsv(generateResultsExportRows(standings));
+    const csv = serializeCsv(generateResultsExportRows(standings, state.enabledDivisions));
     downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'weightlifting-results.csv');
     showToast('Exported results (.csv).', 'success');
   });
 
   document.getElementById('btnExportResultsPdf').addEventListener('click', () => {
     const standings = computeStandings(getFilteredAthletes());
-    const filterLabel = state.selectedGroup === 'ALL' ? 'All Categories & Genders' : state.selectedGroup;
-    const pdfBytes = generateResultsPdfBytes(standings, state.competitionName, filterLabel);
+    const filterLabel = state.selectedGroup === 'ALL' ? 'All Categories & Divisions' : state.selectedGroup;
+    const pdfBytes = generateResultsPdfBytes(standings, state.competitionName, filterLabel, state.enabledDivisions);
     downloadBlob(new Blob([pdfBytes], { type: 'application/pdf' }), 'weightlifting-results.pdf');
     showToast('Exported results (.pdf).', 'success');
   });
 
   // Template Downloads
   document.getElementById('btnDownloadTemplateXlsx').addEventListener('click', () => {
-    const bytes = generateTemplateXlsxBytes();
+    const bytes = generateTemplateXlsxBytes(state.enabledDivisions);
     downloadBlob(
       new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
       'weightlifting-athlete-import-template.xlsx'
     );
-    showToast('Downloaded Excel template (.xlsx) with Athletes & Instructions sheets.', 'success');
+    showToast('Downloaded Excel template (.xlsx) with enabled division columns.', 'success');
   });
 
   document.getElementById('btnDownloadTemplateCsv').addEventListener('click', () => {
-    const csv = generateTemplateCsvText();
+    const csv = generateTemplateCsvText(state.enabledDivisions);
     downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'weightlifting-athlete-import-template.csv');
-    showToast('Downloaded CSV template (.csv).', 'success');
+    showToast('Downloaded CSV template (.csv) with enabled division columns.', 'success');
   });
 
   // File Dropzone & Picker
@@ -1595,7 +1771,11 @@ function initEvents() {
       dob: fd.get('dob'),
       team: fd.get('team'),
       category: fd.get('category'),
-      gender: fd.get('gender'),
+      cadetA: fd.get('div_cadetA'),
+      cadetB: fd.get('div_cadetB'),
+      youth: fd.get('div_youth'),
+      junior: fd.get('div_junior'),
+      senior: fd.get('div_senior'),
       bodyWeight: fd.get('bodyWeight'),
       snatch1: fd.get('snatch1'),
       cj1: fd.get('cj1'),
@@ -1628,8 +1808,13 @@ function initEvents() {
     ath.dob = String(fd.get('dob') || '').trim();
     ath.team = String(fd.get('team') || '').trim();
     ath.category = String(fd.get('category') || '').trim();
-    ath.gender = String(fd.get('gender') || '').trim();
     ath.bodyWeight = parseOptionalNumber(fd.get('bodyWeight'));
+    const updatedDivs = { ...(ath.divisions || {}) };
+    getActiveDivisions(state.enabledDivisions).forEach((d) => {
+      const rawDiv = String(fd.get(`div_${d.key}`) || '').trim().toUpperCase();
+      updatedDivs[d.key] = rawDiv ? (rawDiv === d.code || ['YES', 'TRUE', '1', 'X'].includes(rawDiv) ? d.code : rawDiv) : '';
+    });
+    ath.divisions = updatedDivs;
 
     [0, 1, 2].forEach((idx) => {
       const snField = e.target.elements[`snatch${idx + 1}`];
