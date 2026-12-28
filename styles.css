@@ -1453,4 +1453,68 @@ body {
   color: var(--text-muted);
 }
 
+.champ-details-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.champ-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.date-dual-input {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.date-dual-input input[type="text"] {
+  flex: 1;
+  min-width: 110px;
+}
+
+.date-cal-input {
+  width: 42px;
+  padding: 5px 6px;
+  cursor: pointer;
+}
+
+.logo-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.champ-logo-thumb {
+  height: 36px;
+  width: auto;
+  max-width: 72px;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #ffffff;
+  padding: 2px;
+}
+
+.eliminated-badge {
+  display: block;
+  width: 100%;
+  text-align: center;
+  background: var(--nolift-bg);
+  color: var(--nolift-text);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 3px 8px;
+  border-radius: 5px;
+}
+
+
 

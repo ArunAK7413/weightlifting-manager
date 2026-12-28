@@ -11,6 +11,9 @@ export const AGE_DIVISIONS = [
   { key: 'youth', label: 'YOUTH', short: 'YOUTH', code: 'Y' },
   { key: 'junior', label: 'JUNIOR', short: 'JR', code: 'J' },
   { key: 'senior', label: 'SENIOR', short: 'SR', code: 'S' },
+  { key: 'ic', label: 'I/C', short: 'I/C', code: 'I/C' },
+  { key: 'u17', label: 'U17', short: 'U17', code: 'U17' },
+  { key: 'u19', label: 'U19', short: 'U19', code: 'U19' },
 ];
 
 export function getDefaultEnabledDivisions() {
@@ -20,6 +23,9 @@ export function getDefaultEnabledDivisions() {
     youth: true,
     junior: true,
     senior: true,
+    ic: true,
+    u17: true,
+    u19: true,
   };
 }
 
@@ -49,7 +55,7 @@ export const TEMPLATE_HEADERS = getTemplateHeaders();
 export const TEMPLATE_INSTRUCTIONS = [
   'WEIGHTLIFTING ATHLETE IMPORT TEMPLATE',
   'Fill one athlete per row in the Athletes sheet.',
-  'Enter A for CADET A, B for CADET B, Y for YOUTH, J for JUNIOR, S for SENIOR (leave blank if not applicable).',
+  'Enter A for CADET A, B for CADET B, Y for YOUTH, J for JUNIOR, S for SENIOR, I/C for InterClub, U17 for U17, U19 for U19 (leave blank if not applicable).',
   'Snatch 1 = opening snatch weight in kilograms.',
   'C&J 1 = opening clean and jerk weight in kilograms.',
   'Opening weights are imported as PENDING, not judged lifts.',
@@ -105,7 +111,11 @@ export function generateId() {
 export function normalizeDivisionCode(rawVal, expectedCode) {
   const str = String(rawVal ?? '').trim().toUpperCase();
   if (!str) return '';
-  if (str === expectedCode || ['YES', 'TRUE', '1', 'X', '✓'].includes(str)) {
+  if (
+    str === expectedCode ||
+    (expectedCode === 'I/C' && str === 'IC') ||
+    ['YES', 'TRUE', '1', 'X', '✓'].includes(str)
+  ) {
     return expectedCode;
   }
   return str;
@@ -151,6 +161,9 @@ export function createAthleteRecord(raw) {
       youth: normalizeDivisionCode(raw.divisions?.youth ?? raw.youth, 'Y'),
       junior: normalizeDivisionCode(raw.divisions?.junior ?? raw.junior, 'J'),
       senior: normalizeDivisionCode(raw.divisions?.senior ?? raw.senior, 'S'),
+      ic: normalizeDivisionCode(raw.divisions?.ic ?? raw.ic, 'I/C'),
+      u17: normalizeDivisionCode(raw.divisions?.u17 ?? raw.u17, 'U17'),
+      u19: normalizeDivisionCode(raw.divisions?.u19 ?? raw.u19, 'U19'),
     },
     bodyWeight: parseOptionalNumber(raw.bodyWeight),
     snatch: [
@@ -302,8 +315,18 @@ export function getMinAllowedWeight(athlete, discipline, attemptIndex) {
 }
 
 /**
+ * Returns true if the athlete completed all 3 attempts in a discipline with zero good lifts.
+ */
+export function isEliminatedInDiscipline(attempts) {
+  const best = getBestLift(attempts || []);
+  return best.allDone && best.bestWeight === 0;
+}
+
+/**
  * Compute IWF rising-bar lifting queue for a discipline across filtered athletes.
- * Returns { queue: [...], undeclared: [...], finished: [...] }.
+ * Per IWF TCRR:
+ * - Athletes who fail all 3 Snatches are eliminated and NOT called for Clean & Jerk.
+ * - Order of calling: Weight (asc) -> Attempt # (asc) -> Previous Attempt Sequence (asc) -> Lot # (asc).
  */
 export function buildLiftingQueue(athletes, discipline) {
   const queue = [];
@@ -311,12 +334,23 @@ export function buildLiftingQueue(athletes, discipline) {
   const finished = [];
 
   for (const athlete of athletes) {
+    // Eliminated in Snatch -> do not bring name to Clean & Jerk
+    if (discipline === 'cj' && isEliminatedInDiscipline(athlete.snatch)) {
+      finished.push(athlete);
+      continue;
+    }
+
     const nextIdx = getNextAttemptIndex(athlete, discipline);
     if (nextIdx === -1) {
       finished.push(athlete);
       continue;
     }
     const attempt = athlete[discipline][nextIdx];
+    const prevSeq =
+      nextIdx > 0 && athlete[discipline][nextIdx - 1]?.sequence != null
+        ? athlete[discipline][nextIdx - 1].sequence
+        : Number.MAX_SAFE_INTEGER;
+
     if (attempt.status === ATTEMPT_STATUS.PENDING && attempt.weight > 0) {
       queue.push({
         athlete,
@@ -324,6 +358,7 @@ export function buildLiftingQueue(athletes, discipline) {
         attemptIndex: nextIdx,
         attemptNumber: nextIdx + 1,
         weight: attempt.weight,
+        prevSeq,
       });
     } else {
       undeclared.push({
@@ -338,6 +373,7 @@ export function buildLiftingQueue(athletes, discipline) {
   queue.sort((a, b) => {
     if (a.weight !== b.weight) return a.weight - b.weight;
     if (a.attemptIndex !== b.attemptIndex) return a.attemptIndex - b.attemptIndex;
+    if (a.prevSeq !== b.prevSeq) return a.prevSeq - b.prevSeq;
     const lotA = a.athlete.lot ?? Number.MAX_SAFE_INTEGER;
     const lotB = b.athlete.lot ?? Number.MAX_SAFE_INTEGER;
     if (lotA !== lotB) return lotA - lotB;

@@ -1,4 +1,4 @@
-import { ATTEMPT_STATUS, getActiveDivisions } from './competition.js';
+import { ATTEMPT_STATUS, getActiveDivisions, isEliminatedInDiscipline } from './competition.js';
 
 const encoder = new TextEncoder();
 
@@ -39,25 +39,79 @@ function formatAttemptCell(att) {
 }
 
 /**
- * Generate a multi-page A4 Landscape PDF (842 x 595 pt) of the competition results.
- * Uses built-in Helvetica / Helvetica-Bold fonts with zero external dependencies.
+ * Decode a JPEG data URL (data:image/jpeg;base64,...) into raw bytes + pixel dimensions.
  */
-export function generateResultsPdfBytes(
-  standings,
-  competitionName = 'Weightlifting Competition',
-  filterLabel = 'All Categories',
-  enabledDivisions = null
-) {
+function parseJpegDataUrl(dataUrl) {
+  if (!dataUrl || typeof dataUrl !== 'string') return null;
+  const match = /^data:image\/jpe?g;base64,(.+)$/i.exec(dataUrl.trim());
+  if (!match) return null;
+  try {
+    const bin = atob(match[1]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    // Parse SOF0..SOF3 for width & height
+    let width = 100;
+    let height = 100;
+    let i = 2;
+    while (i + 8 < bytes.length) {
+      if (bytes[i] !== 0xff) break;
+      const marker = bytes[i + 1];
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        height = (bytes[i + 5] << 8) | bytes[i + 6];
+        width = (bytes[i + 7] << 8) | bytes[i + 8];
+        break;
+      }
+      if (marker === 0xd8 || marker === 0xd9) {
+        i += 2;
+        continue;
+      }
+      const segLen = (bytes[i + 2] << 8) | bytes[i + 3];
+      if (segLen < 2) break;
+      i += 2 + segLen;
+    }
+    return { bytes, width: Math.max(1, width), height: Math.max(1, height) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Generate a multi-page A4 Landscape PDF (842 x 595 pt) of the competition results.
+ * - Championship name, Venue, Date centered in header middle
+ * - Logo placed in right header
+ * - Last 3 columns merged as "ELIMINATED" when athlete fails 3 consecutive Snatches or C&Js
+ */
+export function generateResultsPdfBytes(standings, options = {}, legacyFilterLabel = null, legacyEnabledDivs = null) {
+  // Support both (standings, optionsObj) and legacy (standings, competitionName, filterLabel, enabledDivs)
+  const opts =
+    typeof options === 'string'
+      ? {
+          competitionName: options,
+          filterLabel: legacyFilterLabel || 'All Categories & Sections',
+          enabledDivisions: legacyEnabledDivs,
+        }
+      : options || {};
+
+  const competitionName = opts.competitionName || 'Weightlifting Competition';
+  const venue = opts.venue || '';
+  const dateFrom = opts.dateFrom || '';
+  const dateTo = opts.dateTo || '';
+  const filterLabel = opts.filterLabel || 'All Categories & Sections';
+  const enabledDivisions = opts.enabledDivisions || null;
+  const logoInfo = parseJpegDataUrl(opts.logoDataUrl || '');
+
   const PAGE_W = 842;
   const PAGE_H = 595;
   const MARGIN_X = 24;
   const TABLE_W = PAGE_W - MARGIN_X * 2; // 794pt
 
   const activeDivs = getActiveDivisions(enabledDivisions);
-  const divColW = 24;
+  const divColW = activeDivs.length > 5 ? 21 : 24;
   const totalDivW = activeDivs.length * divColW;
-  const nameW = Math.max(76, 124 - Math.round(totalDivW * 0.6));
-  const teamW = Math.max(58, 86 - (totalDivW - Math.round(totalDivW * 0.6)));
+  const nameW = Math.max(66, 124 - Math.round(totalDivW * 0.6));
+  const teamW = Math.max(50, 86 - (totalDivW - Math.round(totalDivW * 0.6)));
 
   const divCols = activeDivs.map((d) => ({
     label: d.short.replace(' ', ''),
@@ -67,7 +121,7 @@ export function generateResultsPdfBytes(
     divKey: d.key,
   }));
 
-  // Columns summing to 794pt
+  // Last 3 columns: Best C&J (46), Total (46), Sinclair (52) => 144pt merged width for ELIMINATED
   const COLS = [
     { label: 'Rk', w: 24, align: 'center', max: 4 },
     { label: 'Sr', w: 26, align: 'center', max: 5 },
@@ -89,7 +143,6 @@ export function generateResultsPdfBytes(
     { label: 'Sinclair', w: 52, align: 'right', max: 8 },
   ];
 
-  // Sort identically to scoreboard
   const sorted = [...standings].sort((a, b) => {
     const gCmp = a.groupKey.localeCompare(b.groupKey);
     if (gCmp !== 0) return gCmp;
@@ -101,13 +154,21 @@ export function generateResultsPdfBytes(
 
   const ROW_H = 19;
   const HEADER_ROW_H = 22;
-  const TOP_Y = PAGE_H - 32;
-  const TABLE_TOP_FIRST = TOP_Y - 58;
+  const TOP_Y = PAGE_H - 28;
+  const TABLE_TOP_FIRST = TOP_Y - 74;
   const BOTTOM_MARGIN = 34;
 
   const rowsPerPage = Math.max(1, Math.floor((TABLE_TOP_FIRST - HEADER_ROW_H - BOTTOM_MARGIN) / ROW_H));
   const totalPages = Math.max(1, Math.ceil(sorted.length / rowsPerPage));
-  const exportedStamp = new Date().toLocaleString();
+
+  let dateStr = '';
+  if (dateFrom && dateTo) {
+    dateStr = dateFrom === dateTo ? `Date: ${dateFrom}` : `Date: ${dateFrom} to ${dateTo}`;
+  } else if (dateFrom) {
+    dateStr = `From: ${dateFrom}`;
+  } else if (dateTo) {
+    dateStr = `To: ${dateTo}`;
+  }
 
   const pageStreams = [];
 
@@ -115,18 +176,35 @@ export function generateResultsPdfBytes(
     const ops = [];
     const chunk = sorted.slice(pageIdx * rowsPerPage, (pageIdx + 1) * rowsPerPage);
 
-    // Header Title
-    ops.push(`0.06 0.09 0.16 rg`);
-    ops.push(`BT /F2 15 Tf ${MARGIN_X} ${TOP_Y} Td (${escapePdfText(competitionName)}) Tj ET`);
+    // Centered Middle Header: a. Championship Name, b. Venue, c. Date
+    const centerText = (text, font, size, y, color = [0.06, 0.09, 0.16]) => {
+      const ascii = toPdfAscii(text).trim();
+      if (!ascii) return;
+      const charW = size * 0.52;
+      const x = Math.max(MARGIN_X, (PAGE_W - ascii.length * charW) / 2);
+      ops.push(`${color[0]} ${color[1]} ${color[2]} rg`);
+      ops.push(`BT ${font} ${size} Tf ${x.toFixed(1)} ${y.toFixed(1)} Td (${escapePdfText(ascii)}) Tj ET`);
+    };
 
-    ops.push(`0.39 0.45 0.55 rg`);
-    ops.push(
-      `BT /F1 8.5 Tf ${MARGIN_X} ${TOP_Y - 16} Td (${escapePdfText(
-        `Official Results Report | Filter: ${filterLabel} | Generated: ${exportedStamp}`
-      )}) Tj ET`
-    );
+    centerText(competitionName, '/F2', 14.5, TOP_Y, [0.06, 0.09, 0.16]);
+    if (venue) {
+      centerText(`Venue: ${venue}`, '/F1', 9.5, TOP_Y - 14, [0.25, 0.31, 0.4]);
+    }
+    const subParts = [dateStr, `Section/Filter: ${filterLabel}`].filter(Boolean).join('  |  ');
+    centerText(subParts, '/F1', 8.5, TOP_Y - (venue ? 27 : 15), [0.39, 0.45, 0.55]);
 
-    // Legend pills (note: No Lift has red badge, NO strikethrough)
+    // Right Header: Logo (if uploaded)
+    if (logoInfo) {
+      const maxBox = 52;
+      const scale = Math.min(maxBox / logoInfo.width, maxBox / logoInfo.height);
+      const drawW = logoInfo.width * scale;
+      const drawH = logoInfo.height * scale;
+      const lxLogo = PAGE_W - MARGIN_X - drawW;
+      const lyLogo = TOP_Y + 12 - drawH;
+      ops.push(`q ${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} ${lxLogo.toFixed(2)} ${lyLogo.toFixed(2)} cm /Im1 Do Q`);
+    }
+
+    // Legend pills (left side above table)
     const legendItems = [
       { label: 'Good Lift', bg: [0.86, 0.99, 0.91], fg: [0.08, 0.33, 0.18] },
       { label: 'No Lift', bg: [0.99, 0.89, 0.89], fg: [0.5, 0.11, 0.11] },
@@ -134,13 +212,13 @@ export function generateResultsPdfBytes(
       { label: 'Pass', bg: [0.89, 0.91, 0.94], fg: [0.28, 0.33, 0.41] },
     ];
     let lx = MARGIN_X;
-    const ly = TOP_Y - 35;
+    const ly = TOP_Y - 48;
     for (const item of legendItems) {
       ops.push(`${item.bg[0]} ${item.bg[1]} ${item.bg[2]} rg`);
-      ops.push(`${lx} ${ly - 3} 56 13 re f`);
+      ops.push(`${lx} ${ly - 3} 54 13 re f`);
       ops.push(`${item.fg[0]} ${item.fg[1]} ${item.fg[2]} rg`);
       ops.push(`BT /F2 7.5 Tf ${lx + 6} ${ly} Td (${escapePdfText(item.label)}) Tj ET`);
-      lx += 62;
+      lx += 60;
     }
 
     // Table Header Bar
@@ -152,7 +230,7 @@ export function generateResultsPdfBytes(
     ops.push(`1 1 1 rg`);
     for (const col of COLS) {
       const textX = col.align === 'right' ? curX + col.w - 4 - col.label.length * 4.2 : curX + 4;
-      ops.push(`BT /F2 7.5 Tf ${textX.toFixed(1)} ${(curY - 14).toFixed(1)} Td (${escapePdfText(col.label)}) Tj ET`);
+      ops.push(`BT /F2 7.2 Tf ${textX.toFixed(1)} ${(curY - 14).toFixed(1)} Td (${escapePdfText(col.label)}) Tj ET`);
       curX += col.w;
     }
 
@@ -165,18 +243,19 @@ export function generateResultsPdfBytes(
 
     chunk.forEach((a, rowIdx) => {
       const rowBottom = curY - ROW_H;
-      // Alternating row fill
       if (rowIdx % 2 === 1) {
         ops.push(`0.97 0.98 0.99 rg`);
         ops.push(`${MARGIN_X} ${rowBottom} ${TABLE_W} ${ROW_H} re f`);
       }
 
-      // Bottom border line
       ops.push(`0.88 0.91 0.94 RG 0.5 w`);
       ops.push(`${MARGIN_X} ${rowBottom} m ${MARGIN_X + TABLE_W} ${rowBottom} l S`);
 
+      const isEliminated =
+        isEliminatedInDiscipline(a.snatch) || isEliminatedInDiscipline(a.cj);
+
       const cells = [
-        { text: a.rank ?? (a.bombedOut ? 'NM' : '-'), bold: true },
+        { text: a.rank ?? (isEliminated ? 'ELIM' : '-'), bold: true },
         { text: a.serialNo || '-' },
         { text: a.lot ?? '-' },
         { text: a.name || '-', bold: true },
@@ -197,8 +276,24 @@ export function generateResultsPdfBytes(
       ];
 
       let cx = MARGIN_X;
-      cells.forEach((cell, cIdx) => {
+      const lastThreeStartIdx = COLS.length - 3;
+
+      for (let cIdx = 0; cIdx < COLS.length; cIdx++) {
+        // Merge last 3 columns into 1 cell showing "ELIMINATED" when athlete failed 3 consecutive Snatches or C&Js
+        if (isEliminated && cIdx === lastThreeStartIdx) {
+          const mergedW = COLS[lastThreeStartIdx].w + COLS[lastThreeStartIdx + 1].w + COLS[lastThreeStartIdx + 2].w;
+          ops.push(`0.99 0.89 0.89 rg`);
+          ops.push(`${cx + 2} ${rowBottom + 2} ${mergedW - 4} ${ROW_H - 4} re f`);
+          const elimText = 'ELIMINATED';
+          const estW = elimText.length * 4.5;
+          const tx = cx + (mergedW - estW) / 2;
+          ops.push(`0.6 0.09 0.09 rg`);
+          ops.push(`BT /F2 8 Tf ${tx.toFixed(1)} ${(rowBottom + 6).toFixed(1)} Td (${elimText}) Tj ET`);
+          break;
+        }
+
         const col = COLS[cIdx];
+        const cell = cells[cIdx];
         const txt = truncateText(cell.text, col.max);
         let textColor = [0.06, 0.09, 0.16];
         let isBold = Boolean(cell.bold);
@@ -235,89 +330,104 @@ export function generateResultsPdfBytes(
         }
 
         ops.push(`${textColor[0]} ${textColor[1]} ${textColor[2]} rg`);
-        ops.push(`BT ${font} 7.8 Tf ${tx.toFixed(1)} ${(rowBottom + 6).toFixed(1)} Td (${escapePdfText(txt)}) Tj ET`);
+        ops.push(`BT ${font} 7.6 Tf ${tx.toFixed(1)} ${(rowBottom + 6).toFixed(1)} Td (${escapePdfText(txt)}) Tj ET`);
         cx += col.w;
-      });
+      }
 
       curY = rowBottom;
     });
 
-    // Footer
     ops.push(`0.45 0.5 0.58 rg`);
-    ops.push(
-      `BT /F1 8 Tf ${MARGIN_X} 16 Td (IronBoard Weightlifting Competition Manager) Tj ET`
-    );
-    ops.push(
-      `BT /F1 8 Tf ${PAGE_W - MARGIN_X - 52} 16 Td (Page ${pageIdx + 1} of ${totalPages}) Tj ET`
-    );
+    ops.push(`BT /F1 8 Tf ${MARGIN_X} 16 Td (IronBoard Weightlifting Competition Manager) Tj ET`);
+    ops.push(`BT /F1 8 Tf ${PAGE_W - MARGIN_X - 52} 16 Td (Page ${pageIdx + 1} of ${totalPages}) Tj ET`);
 
     pageStreams.push(ops.join('\n'));
   }
 
-  return assemblePdfDocument(pageStreams, PAGE_W, PAGE_H);
+  return assemblePdfDocument(pageStreams, PAGE_W, PAGE_H, logoInfo);
 }
 
-function assemblePdfDocument(pageStreams, pageW, pageH) {
+function assemblePdfDocument(pageStreams, pageW, pageH, logoInfo) {
   // Objects:
   // 1: Catalog
   // 2: Pages
   // 3: Font Helvetica (/F1)
   // 4: Font Helvetica-Bold (/F2)
-  // 5..: Pairs of (Page obj, Content stream obj)
-  const objects = [];
+  // 5 (optional): Logo Image XObject (/Im1)
+  // Remaining: Page & Content stream objects
+  const objectChunks = []; // array of Uint8Array per object index (1-based)
   const pageObjNums = [];
 
-  objects[1] = `1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`;
-  objects[3] = `3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n`;
-  objects[4] = `4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n`;
+  const strObj = (s) => encoder.encode(s);
+
+  objectChunks[1] = strObj(`1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`);
+  objectChunks[3] = strObj(`3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n`);
+  objectChunks[4] = strObj(`4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n`);
 
   let nextId = 5;
+  let xObjectRef = '';
+  if (logoInfo) {
+    const imgId = nextId++;
+    const imgHeader = encoder.encode(
+      `${imgId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${logoInfo.width} /Height ${logoInfo.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${logoInfo.bytes.length} >>\nstream\n`
+    );
+    const imgFooter = encoder.encode(`\nendstream\nendobj\n`);
+    const combined = new Uint8Array(imgHeader.length + logoInfo.bytes.length + imgFooter.length);
+    combined.set(imgHeader, 0);
+    combined.set(logoInfo.bytes, imgHeader.length);
+    combined.set(imgFooter, imgHeader.length + logoInfo.bytes.length);
+    objectChunks[imgId] = combined;
+    xObjectRef = ` /XObject << /Im1 ${imgId} 0 R >>`;
+  }
+
   for (const stream of pageStreams) {
     const pageId = nextId++;
     const contentId = nextId++;
     pageObjNums.push(pageId);
 
     const streamBytes = encoder.encode(stream);
-    objects[pageId] =
+    objectChunks[pageId] = strObj(
       `${pageId} 0 obj\n` +
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] ` +
-      `/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R >>\n` +
-      `endobj\n`;
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] ` +
+        `/Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xObjectRef} >> /Contents ${contentId} 0 R >>\n` +
+        `endobj\n`
+    );
 
-    objects[contentId] =
+    objectChunks[contentId] = strObj(
       `${contentId} 0 obj\n` +
-      `<< /Length ${streamBytes.length} >>\nstream\n${stream}\nendstream\nendobj\n`;
+        `<< /Length ${streamBytes.length} >>\nstream\n${stream}\nendstream\nendobj\n`
+    );
   }
 
-  objects[2] =
-    `2 0 obj\n<< /Type /Pages /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(' ')}] /Count ${pageObjNums.length} >>\nendobj\n`;
+  objectChunks[2] = strObj(
+    `2 0 obj\n<< /Type /Pages /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(' ')}] /Count ${pageObjNums.length} >>\nendobj\n`
+  );
 
   const chunks = [];
   const offsets = [];
   let bytePos = 0;
 
-  const pushStr = (s) => {
-    const b = encoder.encode(s);
+  const pushBytes = (b) => {
     chunks.push(b);
     bytePos += b.length;
   };
 
-  pushStr('%PDF-1.4\n%\xFF\xFF\xFF\xFF\n');
+  pushBytes(encoder.encode('%PDF-1.4\n%\xFF\xFF\xFF\xFF\n'));
 
   for (let id = 1; id < nextId; id++) {
     offsets[id] = bytePos;
-    pushStr(objects[id]);
+    pushBytes(objectChunks[id]);
   }
 
   const xrefPos = bytePos;
-  pushStr(`xref\n0 ${nextId}\n`);
-  pushStr(`0000000000 65535 f \n`);
+  pushBytes(encoder.encode(`xref\n0 ${nextId}\n`));
+  pushBytes(encoder.encode(`0000000000 65535 f \n`));
   for (let id = 1; id < nextId; id++) {
-    pushStr(`${String(offsets[id]).padStart(10, '0')} 00000 n \n`);
+    pushBytes(encoder.encode(`${String(offsets[id]).padStart(10, '0')} 00000 n \n`));
   }
 
-  pushStr(
-    `trailer\n<< /Size ${nextId} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`
+  pushBytes(
+    encoder.encode(`trailer\n<< /Size ${nextId} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`)
   );
 
   const totalLen = chunks.reduce((acc, c) => acc + c.length, 0);

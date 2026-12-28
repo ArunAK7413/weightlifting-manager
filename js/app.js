@@ -9,6 +9,7 @@ import {
   getActiveDivisions,
   getMinAllowedWeight,
   getTemplateHeaders,
+  isEliminatedInDiscipline,
   parseOptionalNumber,
   parseOptionalWeight,
 } from './competition.js';
@@ -48,6 +49,7 @@ let undoStack = [];
 let pendingImport = null; // { fileName, sheetName, validRows, skippedRows, warnings }
 let lastJudgedRef = null; // { athleteId, discipline, completedIdx, nextIdx }
 let showPodiums = true;
+let scoreboardSection = 'ALL';
 let activeTab = 'stage';
 let displayWindowRef = null;
 
@@ -953,11 +955,34 @@ function renderLiftingQueue(queue) {
 
 // ---------- Scoreboard & Medals ----------
 
+function getScoreboardStandings() {
+  let athletes = getFilteredAthletes();
+  if (scoreboardSection !== 'ALL') {
+    athletes = athletes.filter((a) => Boolean(a.divisions?.[scoreboardSection]));
+  }
+  return computeStandings(athletes);
+}
+
 function renderScoreboardTab() {
-  const filtered = getFilteredAthletes();
-  const standings = computeStandings(filtered);
-  const query = (document.getElementById('scoreboardSearch').value || '').trim().toLowerCase();
   const activeDivs = getActiveDivisions(state.enabledDivisions);
+
+  // Sync section filter dropdown near Search
+  const sectionSel = document.getElementById('scoreboardSectionSelect');
+  if (sectionSel) {
+    const validKeys = new Set(['ALL', ...activeDivs.map((d) => d.key)]);
+    if (!validKeys.has(scoreboardSection)) scoreboardSection = 'ALL';
+    sectionSel.innerHTML =
+      `<option value="ALL">All Sections</option>` +
+      activeDivs
+        .map(
+          (d) =>
+            `<option value="${escapeHtml(d.key)}" ${scoreboardSection === d.key ? 'selected' : ''}>Section: ${escapeHtml(d.code)} (${escapeHtml(d.label)})</option>`
+        )
+        .join('');
+  }
+
+  const standings = getScoreboardStandings();
+  const query = (document.getElementById('scoreboardSearch').value || '').trim().toLowerCase();
 
   renderPodiums(standings);
 
@@ -1039,9 +1064,17 @@ function renderScoreboardTab() {
         })
         .join('');
 
+      const isEliminated =
+        isEliminatedInDiscipline(a.snatch) || isEliminatedInDiscipline(a.cj);
+      const lastThreeCells = isEliminated
+        ? `<td colspan="3"><span class="eliminated-badge">ELIMINATED</span></td>`
+        : `<td class="mono"><strong>${a.bestCJ || '—'}</strong></td>
+           <td class="mono"><strong>${a.total || '—'}</strong></td>
+           <td class="mono">${a.sinclair || '—'}</td>`;
+
       return `
       <tr>
-        <td class="mono"><strong>${a.rank ?? (a.bombedOut ? 'NM' : '—')}</strong></td>
+        <td class="mono"><strong>${a.rank ?? (isEliminated ? 'ELIM' : '—')}</strong></td>
         <td class="mono">${escapeHtml(a.serialNo || '—')}</td>
         <td class="mono">${a.lot ?? '—'}</td>
         <td><strong>${escapeHtml(a.name)}</strong></td>
@@ -1056,9 +1089,7 @@ function renderScoreboardTab() {
         <td>${renderAttemptBtn(a.id, 'cj', 0, a.cj[0])}</td>
         <td>${renderAttemptBtn(a.id, 'cj', 1, a.cj[1])}</td>
         <td>${renderAttemptBtn(a.id, 'cj', 2, a.cj[2])}</td>
-        <td class="mono"><strong>${a.bestCJ || '—'}</strong></td>
-        <td class="mono"><strong>${a.total || '—'}</strong></td>
-        <td class="mono">${a.sinclair || '—'}</td>
+        ${lastThreeCells}
       </tr>
     `;
     })
@@ -1128,6 +1159,34 @@ function renderPodiums(standings) {
 
 function renderImportRosterTab() {
   const activeDivs = getActiveDivisions(state.enabledDivisions);
+
+  // Sync Championship Details card inputs
+  const champNameEl = document.getElementById('champNameInput');
+  if (champNameEl) champNameEl.value = state.competitionName || '';
+  const champVenueEl = document.getElementById('champVenueInput');
+  if (champVenueEl) champVenueEl.value = state.venue || '';
+  const dfText = document.getElementById('champDateFromText');
+  const dfCal = document.getElementById('champDateFromCal');
+  if (dfText) dfText.value = state.dateFrom || '';
+  if (dfCal) dfCal.value = /^\d{4}-\d{2}-\d{2}$/.test(state.dateFrom || '') ? state.dateFrom : '';
+  const dtText = document.getElementById('champDateToText');
+  const dtCal = document.getElementById('champDateToCal');
+  if (dtText) dtText.value = state.dateTo || '';
+  if (dtCal) dtCal.value = /^\d{4}-\d{2}-\d{2}$/.test(state.dateTo || '') ? state.dateTo : '';
+
+  const logoPreview = document.getElementById('champLogoPreview');
+  const removeLogoBtn = document.getElementById('btnRemoveChampLogo');
+  if (logoPreview && removeLogoBtn) {
+    if (state.logoDataUrl) {
+      logoPreview.src = state.logoDataUrl;
+      logoPreview.classList.remove('hidden');
+      removeLogoBtn.classList.remove('hidden');
+    } else {
+      logoPreview.removeAttribute('src');
+      logoPreview.classList.add('hidden');
+      removeLogoBtn.classList.add('hidden');
+    }
+  }
 
   // Sync division toggle button states
   document.querySelectorAll('#divisionToggleGroup [data-div-key]').forEach((btn) => {
@@ -1689,13 +1748,17 @@ function initEvents() {
   }
 
   document.getElementById('scoreboardSearch').addEventListener('input', renderScoreboardTab);
+  document.getElementById('scoreboardSectionSelect').addEventListener('change', (e) => {
+    scoreboardSection = e.target.value;
+    renderScoreboardTab();
+  });
   document.getElementById('btnToggleMedals').addEventListener('click', () => {
     showPodiums = !showPodiums;
     renderScoreboardTab();
   });
 
   document.getElementById('btnExportResultsXlsx').addEventListener('click', () => {
-    const standings = computeStandings(getFilteredAthletes());
+    const standings = getScoreboardStandings();
     const resultRows = generateResultsExportRows(standings, state.enabledDivisions);
     const bytes = buildXlsxBytes([{ name: 'Results', rows: resultRows, boldFirstRow: true }]);
     downloadBlob(
@@ -1706,18 +1769,86 @@ function initEvents() {
   });
 
   document.getElementById('btnExportResultsCsv').addEventListener('click', () => {
-    const standings = computeStandings(getFilteredAthletes());
+    const standings = getScoreboardStandings();
     const csv = serializeCsv(generateResultsExportRows(standings, state.enabledDivisions));
     downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'weightlifting-results.csv');
     showToast('Exported results (.csv).', 'success');
   });
 
   document.getElementById('btnExportResultsPdf').addEventListener('click', () => {
-    const standings = computeStandings(getFilteredAthletes());
-    const filterLabel = state.selectedGroup === 'ALL' ? 'All Categories & Divisions' : state.selectedGroup;
-    const pdfBytes = generateResultsPdfBytes(standings, state.competitionName, filterLabel, state.enabledDivisions);
+    const standings = getScoreboardStandings();
+    const baseFilter = state.selectedGroup === 'ALL' ? 'All Categories' : state.selectedGroup;
+    const secInfo = AGE_DIVISIONS.find((d) => d.key === scoreboardSection);
+    const filterLabel = secInfo ? `${baseFilter} • Section ${secInfo.label}` : baseFilter;
+    const pdfBytes = generateResultsPdfBytes(standings, {
+      competitionName: state.competitionName,
+      venue: state.venue,
+      dateFrom: state.dateFrom,
+      dateTo: state.dateTo,
+      logoDataUrl: state.logoDataUrl,
+      filterLabel,
+      enabledDivisions: state.enabledDivisions,
+    });
     downloadBlob(new Blob([pdfBytes], { type: 'application/pdf' }), 'weightlifting-results.pdf');
     showToast('Exported results (.pdf).', 'success');
+  });
+
+  // Championship Details (Name, Venue, From/To Dates manual+calendar, Logo)
+  document.getElementById('champNameInput').addEventListener('change', (e) => {
+    state.competitionName = e.target.value.trim() || 'Weightlifting Competition';
+    persistAndRender();
+  });
+  document.getElementById('champVenueInput').addEventListener('change', (e) => {
+    state.venue = e.target.value.trim();
+    persistAndRender();
+  });
+  document.getElementById('champDateFromText').addEventListener('change', (e) => {
+    state.dateFrom = e.target.value.trim();
+    persistAndRender();
+  });
+  document.getElementById('champDateFromCal').addEventListener('change', (e) => {
+    state.dateFrom = e.target.value;
+    persistAndRender();
+  });
+  document.getElementById('champDateToText').addEventListener('change', (e) => {
+    state.dateTo = e.target.value.trim();
+    persistAndRender();
+  });
+  document.getElementById('champDateToCal').addEventListener('change', (e) => {
+    state.dateTo = e.target.value;
+    persistAndRender();
+  });
+  document.getElementById('champLogoInput').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      const maxDim = 180;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      state.logoDataUrl = canvas.toDataURL('image/jpeg', 0.9);
+      URL.revokeObjectURL(objectUrl);
+      showToast('Championship logo saved for PDF header.', 'success');
+      persistAndRender();
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      showToast('Could not read logo image.', 'error');
+    };
+    img.src = objectUrl;
+    e.target.value = '';
+  });
+  document.getElementById('btnRemoveChampLogo').addEventListener('click', () => {
+    state.logoDataUrl = '';
+    showToast('Championship logo removed.', 'info');
+    persistAndRender();
   });
 
   // Template Downloads
@@ -1776,6 +1907,9 @@ function initEvents() {
       youth: fd.get('div_youth'),
       junior: fd.get('div_junior'),
       senior: fd.get('div_senior'),
+      ic: fd.get('div_ic'),
+      u17: fd.get('div_u17'),
+      u19: fd.get('div_u19'),
       bodyWeight: fd.get('bodyWeight'),
       snatch1: fd.get('snatch1'),
       cj1: fd.get('cj1'),

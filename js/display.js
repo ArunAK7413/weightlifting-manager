@@ -1,4 +1,10 @@
-import { ATTEMPT_STATUS, buildLiftingQueue, computeStandings, getActiveDivisions } from './competition.js';
+import {
+  ATTEMPT_STATUS,
+  buildLiftingQueue,
+  computeStandings,
+  getActiveDivisions,
+  isEliminatedInDiscipline,
+} from './competition.js';
 import {
   loadCloudConfig,
   normalizeFirebaseUrl,
@@ -7,6 +13,44 @@ import {
   subscribeCloudRoom,
 } from './cloud-sync.js';
 import { loadState } from './storage.js';
+
+const DISPLAY_PREFS_KEY = 'ironboard_wl_display_prefs_v1';
+const FONT_FAMILIES = {
+  system: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif',
+  segoe: '"Segoe UI", Arial, Helvetica, sans-serif',
+  roboto: 'Roboto, "Helvetica Neue", Arial, sans-serif',
+  georgia: 'Georgia, "Times New Roman", serif',
+  mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+};
+
+function getDefaultDisplayPrefs() {
+  return { theme: 'dark', fontFamily: 'system', fontSize: '14' };
+}
+
+function loadDisplayPrefs() {
+  try {
+    const raw = localStorage.getItem(DISPLAY_PREFS_KEY);
+    if (!raw) return getDefaultDisplayPrefs();
+    return { ...getDefaultDisplayPrefs(), ...JSON.parse(raw) };
+  } catch {
+    return getDefaultDisplayPrefs();
+  }
+}
+
+function applyDisplayPrefs(prefs) {
+  const root = document.documentElement;
+  root.setAttribute('data-theme', prefs.theme === 'light' ? 'light' : 'dark');
+  root.style.setProperty('--disp-font-family', FONT_FAMILIES[prefs.fontFamily] || FONT_FAMILIES.system);
+  root.style.setProperty('--disp-font-size', `${Number(prefs.fontSize) || 14}px`);
+  try {
+    localStorage.setItem(DISPLAY_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+let displayPrefs = loadDisplayPrefs();
+applyDisplayPrefs(displayPrefs);
 
 let currentState = loadState();
 let clockInfo = { clockSeconds: 60, clockDefaultSeconds: 60, clockRunning: false, clockSyncedAt: Date.now() };
@@ -218,10 +262,18 @@ function renderDisplay() {
   };
 
   body.innerHTML = standings
-    .map(
-      (a) => `
+    .map((a) => {
+      const isEliminated =
+        isEliminatedInDiscipline(a.snatch) || isEliminatedInDiscipline(a.cj);
+      const lastThreeCells = isEliminated
+        ? `<td colspan="3"><span class="disp-eliminated-cell">ELIMINATED</span></td>`
+        : `<td class="mono"><strong>${a.bestCJ || '—'}</strong></td>
+           <td class="mono"><strong>${a.total || '—'}</strong></td>
+           <td class="mono">${a.sinclair || '—'}</td>`;
+
+      return `
       <tr class="${a.id === currentId ? 'lifting-now' : ''}">
-        <td class="mono"><strong>${a.rank ?? (a.bombedOut ? 'NM' : '—')}</strong></td>
+        <td class="mono"><strong>${a.rank ?? (isEliminated ? 'ELIM' : '—')}</strong></td>
         <td class="mono">${a.lot ?? '—'}</td>
         <td class="align-left"><strong>${escapeHtml(a.name)}</strong></td>
         <td class="align-left">${escapeHtml(a.team || '—')}</td>
@@ -235,12 +287,10 @@ function renderDisplay() {
         <td>${fmtAtt(a.cj[0])}</td>
         <td>${fmtAtt(a.cj[1])}</td>
         <td>${fmtAtt(a.cj[2])}</td>
-        <td class="mono"><strong>${a.bestCJ || '—'}</strong></td>
-        <td class="mono"><strong>${a.total || '—'}</strong></td>
-        <td class="mono">${a.sinclair || '—'}</td>
+        ${lastThreeCells}
       </tr>
-    `
-    )
+    `;
+    })
     .join('');
 }
 
@@ -370,6 +420,47 @@ document.getElementById('dispCloudForm').addEventListener('submit', (e) => {
   const cfg = saveCloudConfig({ enabled: true, dbUrl, roomId });
   connectCloud(cfg);
   document.getElementById('dispCloudModal').classList.add('hidden');
+});
+
+// Display Settings Modal (Theme, Font, Size, Reset)
+const syncSettingsInputs = () => {
+  document.getElementById('dispThemeSelect').value = displayPrefs.theme;
+  document.getElementById('dispFontFamilySelect').value = displayPrefs.fontFamily;
+  document.getElementById('dispFontSizeSelect').value = String(displayPrefs.fontSize);
+};
+
+document.getElementById('btnDispSettings').addEventListener('click', () => {
+  syncSettingsInputs();
+  document.getElementById('dispSettingsModal').classList.remove('hidden');
+});
+
+document.getElementById('btnCloseDispSettings').addEventListener('click', () => {
+  document.getElementById('dispSettingsModal').classList.add('hidden');
+});
+
+document.getElementById('btnDoneDispSettings').addEventListener('click', () => {
+  document.getElementById('dispSettingsModal').classList.add('hidden');
+});
+
+document.getElementById('dispThemeSelect').addEventListener('change', (e) => {
+  displayPrefs = { ...displayPrefs, theme: e.target.value };
+  applyDisplayPrefs(displayPrefs);
+});
+
+document.getElementById('dispFontFamilySelect').addEventListener('change', (e) => {
+  displayPrefs = { ...displayPrefs, fontFamily: e.target.value };
+  applyDisplayPrefs(displayPrefs);
+});
+
+document.getElementById('dispFontSizeSelect').addEventListener('change', (e) => {
+  displayPrefs = { ...displayPrefs, fontSize: e.target.value };
+  applyDisplayPrefs(displayPrefs);
+});
+
+document.getElementById('btnDispSettingsReset').addEventListener('click', () => {
+  displayPrefs = getDefaultDisplayPrefs();
+  applyDisplayPrefs(displayPrefs);
+  syncSettingsInputs();
 });
 
 // Local BroadcastChannel + Storage fallback

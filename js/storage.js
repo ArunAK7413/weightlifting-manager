@@ -4,8 +4,12 @@ const STORAGE_KEY = 'ironboard_wl_competition_v1';
 
 export function getDefaultState() {
   return {
-    version: 2,
+    version: 3,
     competitionName: 'Regional Weightlifting Championship',
+    venue: '',
+    dateFrom: '',
+    dateTo: '',
+    logoDataUrl: '',
     athletes: [],
     enabledDivisions: getDefaultEnabledDivisions(),
     activeDiscipline: 'snatch', // 'snatch' | 'cj'
@@ -62,6 +66,10 @@ export function createBackupPayload(state) {
     version: 1,
     data: {
       competitionName: state.competitionName,
+      venue: state.venue || '',
+      dateFrom: state.dateFrom || '',
+      dateTo: state.dateTo || '',
+      logoDataUrl: state.logoDataUrl || '',
       athletes: state.athletes,
       enabledDivisions: state.enabledDivisions || getDefaultEnabledDivisions(),
       activeDiscipline: state.activeDiscipline,
@@ -104,6 +112,10 @@ export function parseBackupPayload(jsonText) {
 
   return {
     competitionName: String(data.competitionName || 'Restored Competition'),
+    venue: String(data.venue || ''),
+    dateFrom: String(data.dateFrom || ''),
+    dateTo: String(data.dateTo || ''),
+    logoDataUrl: String(data.logoDataUrl || ''),
     athletes: sanitizedAthletes,
     enabledDivisions: {
       ...getDefaultEnabledDivisions(),

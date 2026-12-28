@@ -185,6 +185,9 @@
               type="search"
               placeholder="Search name, team, serial no, lot..."
             />
+            <select id="scoreboardSectionSelect" class="select-control" aria-label="Filter by age section">
+              <option value="ALL">All Sections</option>
+            </select>
             <button id="btnToggleMedals" class="btn btn-secondary btn-sm">Toggle Medal Podiums</button>
           </div>
           <div class="toolbar-right">
@@ -236,6 +239,9 @@
               <button type="button" class="div-toggle-btn active" data-div-key="youth">YOUTH (Y)</button>
               <button type="button" class="div-toggle-btn active" data-div-key="junior">JUNIOR (J)</button>
               <button type="button" class="div-toggle-btn active" data-div-key="senior">SENIOR (S)</button>
+              <button type="button" class="div-toggle-btn active" data-div-key="ic">I/C (InterClub)</button>
+              <button type="button" class="div-toggle-btn active" data-div-key="u17">U17</button>
+              <button type="button" class="div-toggle-btn active" data-div-key="u19">U19</button>
             </div>
           </div>
           <div class="import-backup-bar">
@@ -247,6 +253,51 @@
                 <input id="inputImportRestoreJson" type="file" accept=".json,application/json" hidden />
               </label>
               <button id="btnImportClearData" type="button" class="btn btn-danger btn-sm">Clear Data</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Championship Details (Header & PDF Export) -->
+        <div class="card">
+          <div class="card-header-row">
+            <div>
+              <h3>Championship Details (PDF &amp; Scoreboard Header)</h3>
+              <p class="muted-text">Championship Name, Venue, and Dates appear centered in the PDF header; Logo appears on the right.</p>
+            </div>
+          </div>
+          <div class="champ-details-grid">
+            <label class="champ-field">
+              <span>a. Championship Name</span>
+              <input id="champNameInput" type="text" class="input-control" placeholder="Regional Weightlifting Championship" />
+            </label>
+            <label class="champ-field">
+              <span>b. Venue</span>
+              <input id="champVenueInput" type="text" class="input-control" placeholder="Indoor Stadium, City" />
+            </label>
+            <div class="champ-field">
+              <span>c. From Date (Manual / Calendar)</span>
+              <div class="date-dual-input">
+                <input id="champDateFromText" type="text" class="input-control mono" placeholder="YYYY-MM-DD or DD-MM-YYYY" />
+                <input id="champDateFromCal" type="date" class="input-control date-cal-input" aria-label="Pick From Date" />
+              </div>
+            </div>
+            <div class="champ-field">
+              <span>c. To Date (Manual / Calendar)</span>
+              <div class="date-dual-input">
+                <input id="champDateToText" type="text" class="input-control mono" placeholder="YYYY-MM-DD or DD-MM-YYYY" />
+                <input id="champDateToCal" type="date" class="input-control date-cal-input" aria-label="Pick To Date" />
+              </div>
+            </div>
+            <div class="champ-field champ-logo-field">
+              <span>d. Logo (Right Header in PDF)</span>
+              <div class="logo-upload-row">
+                <label class="btn btn-secondary btn-sm file-label">
+                  Upload Logo
+                  <input id="champLogoInput" type="file" accept="image/*" hidden />
+                </label>
+                <img id="champLogoPreview" class="champ-logo-thumb hidden" alt="Championship Logo" />
+                <button id="btnRemoveChampLogo" type="button" class="btn btn-ghost btn-xs hidden">Remove</button>
+              </div>
             </div>
           </div>
         </div>
@@ -263,7 +314,7 @@
 
             <ul class="rules-list">
               <li>Fill one athlete per row in the <strong>Athletes</strong> sheet.</li>
-              <li>Enter <strong>A</strong> for CADET A, <strong>B</strong> for CADET B, <strong>Y</strong> for YOUTH, <strong>J</strong> for JUNIOR, <strong>S</strong> for SENIOR (leave blank if not applicable).</li>
+              <li>Enter <strong>A</strong> for CADET A, <strong>B</strong> for CADET B, <strong>Y</strong> for YOUTH, <strong>J</strong> for JUNIOR, <strong>S</strong> for SENIOR, <strong>I/C</strong> for InterClub, <strong>U17</strong> for U17, <strong>U19</strong> for U19 (leave blank if not applicable).</li>
               <li><strong>Snatch 1</strong> = opening snatch weight (kg). <strong>C&amp;J 1</strong> = opening clean &amp; jerk weight (kg).</li>
               <li><strong>Opening weights are imported as PENDING, not judged lifts.</strong></li>
               <li>Leave opening weight blank if not yet declared.</li>

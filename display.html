@@ -23,6 +23,7 @@
           <button class="layout-btn active" data-mode="both">Stage + Scoreboard</button>
           <button class="layout-btn" data-mode="scoreboard">Scoreboard Only</button>
         </div>
+        <button id="btnDispSettings" class="arena-btn" title="Display Settings">⚙️ Settings</button>
         <button id="btnDispFullscreen" class="arena-btn">⛶ Fullscreen</button>
       </div>
     </header>
@@ -72,6 +73,49 @@
           <button type="submit" class="arena-btn primary">Connect Live</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Display Settings Modal -->
+  <div id="dispSettingsModal" class="disp-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dispSettingsTitle">
+    <div class="disp-modal-card">
+      <div class="disp-modal-header">
+        <h3 id="dispSettingsTitle">Display Screen Settings</h3>
+        <button id="btnCloseDispSettings" class="arena-btn">✕</button>
+      </div>
+      <div class="disp-modal-body">
+        <label>
+          Screen Theme
+          <select id="dispThemeSelect">
+            <option value="dark">Dark (Arena)</option>
+            <option value="light">Light</option>
+          </select>
+        </label>
+        <label>
+          Font Name
+          <select id="dispFontFamilySelect">
+            <option value="system">System Sans (Default)</option>
+            <option value="segoe">Segoe UI / Arial</option>
+            <option value="roboto">Roboto / Helvetica</option>
+            <option value="georgia">Georgia (Serif)</option>
+            <option value="mono">Monospace</option>
+          </select>
+        </label>
+        <label>
+          Font Size
+          <select id="dispFontSizeSelect">
+            <option value="12">12 px (Compact)</option>
+            <option value="14">14 px (Default)</option>
+            <option value="16">16 px (Large)</option>
+            <option value="18">18 px (TV / Projector)</option>
+            <option value="20">20 px (Arena XL)</option>
+          </select>
+        </label>
+        <div class="disp-modal-actions">
+          <button type="button" id="btnDispSettingsReset" class="arena-btn">Reset</button>
+          <button type="button" id="btnDoneDispSettings" class="arena-btn primary">Done</button>
+        </div>
+      </div>
     </div>
   </div>
 
