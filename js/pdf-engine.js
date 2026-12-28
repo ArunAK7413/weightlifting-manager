@@ -108,39 +108,41 @@ export function generateResultsPdfBytes(standings, options = {}, legacyFilterLab
   const TABLE_W = PAGE_W - MARGIN_X * 2; // 794pt
 
   const activeDivs = getActiveDivisions(enabledDivisions);
-  const divColW = activeDivs.length > 5 ? 21 : 24;
+  const divColW = activeDivs.length > 5 ? 20 : 22;
   const totalDivW = activeDivs.length * divColW;
-  const nameW = Math.max(66, 124 - Math.round(totalDivW * 0.6));
-  const teamW = Math.max(50, 86 - (totalDivW - Math.round(totalDivW * 0.6)));
+  // Fixed columns: Rk(22)+Sr(24)+Lot(24)+Category(56)+BW(32)+Sn1-3(99)+BestSn(38)+CJ1-3(99)+BestCJ(40)+Total(40)+Sinclair(46) = 520pt
+  const flexTotal = TABLE_W - 520 - totalDivW; // 274 - totalDivW
+  const nameW = Math.max(60, Math.round(flexTotal * 0.58));
+  const teamW = Math.max(40, flexTotal - nameW);
 
   const divCols = activeDivs.map((d) => ({
-    label: d.short.replace(' ', ''),
+    label: d.code,
     w: divColW,
     align: 'center',
     max: 4,
     divKey: d.key,
   }));
 
-  // Last 3 columns: Best C&J (46), Total (46), Sinclair (52) => 144pt merged width for ELIMINATED
+  // Exact sum = 794pt; last 3 columns: Best C&J (40), Total (40), Sinclair (46) => 126pt merged width for ELIMINATED
   const COLS = [
-    { label: 'Rk', w: 24, align: 'center', max: 4 },
-    { label: 'Sr', w: 26, align: 'center', max: 5 },
-    { label: 'Lot', w: 26, align: 'center', max: 4 },
-    { label: 'Athlete Name', w: nameW, align: 'left', max: Math.floor(nameW / 5.4) },
-    { label: 'Team', w: teamW, align: 'left', max: Math.floor(teamW / 5.4) },
-    { label: 'Category', w: 68, align: 'left', max: 13 },
+    { label: 'Rk', w: 22, align: 'center', max: 4 },
+    { label: 'Sr', w: 24, align: 'center', max: 5 },
+    { label: 'Lot', w: 24, align: 'center', max: 4 },
+    { label: 'Athlete Name', w: nameW, align: 'left', max: Math.floor(nameW / 4.8) },
+    { label: 'Team', w: teamW, align: 'left', max: Math.floor(teamW / 4.8) },
+    { label: 'Category', w: 56, align: 'left', max: 11 },
     ...divCols,
-    { label: 'BW', w: 34, align: 'right', max: 6 },
-    { label: 'Sn 1', w: 36, align: 'center', max: 6 },
-    { label: 'Sn 2', w: 36, align: 'center', max: 6 },
-    { label: 'Sn 3', w: 36, align: 'center', max: 6 },
-    { label: 'Best Sn', w: 42, align: 'center', max: 6 },
-    { label: 'C&J 1', w: 36, align: 'center', max: 6 },
-    { label: 'C&J 2', w: 36, align: 'center', max: 6 },
-    { label: 'C&J 3', w: 36, align: 'center', max: 6 },
-    { label: 'Best C&J', w: 46, align: 'center', max: 6 },
-    { label: 'Total', w: 46, align: 'center', max: 6 },
-    { label: 'Sinclair', w: 52, align: 'right', max: 8 },
+    { label: 'BW', w: 32, align: 'right', max: 6 },
+    { label: 'Sn 1', w: 33, align: 'center', max: 6 },
+    { label: 'Sn 2', w: 33, align: 'center', max: 6 },
+    { label: 'Sn 3', w: 33, align: 'center', max: 6 },
+    { label: 'Best Sn', w: 38, align: 'center', max: 6 },
+    { label: 'C&J 1', w: 33, align: 'center', max: 6 },
+    { label: 'C&J 2', w: 33, align: 'center', max: 6 },
+    { label: 'C&J 3', w: 33, align: 'center', max: 6 },
+    { label: 'Best C&J', w: 40, align: 'center', max: 6 },
+    { label: 'Total', w: 40, align: 'center', max: 6 },
+    { label: 'Sinclair', w: 46, align: 'right', max: 8 },
   ];
 
   const sorted = [...standings].sort((a, b) => {
@@ -155,7 +157,7 @@ export function generateResultsPdfBytes(standings, options = {}, legacyFilterLab
   const ROW_H = 19;
   const HEADER_ROW_H = 22;
   const TOP_Y = PAGE_H - 28;
-  const TABLE_TOP_FIRST = TOP_Y - 74;
+  const TABLE_TOP_FIRST = TOP_Y - 52;
   const BOTTOM_MARGIN = 34;
 
   const rowsPerPage = Math.max(1, Math.floor((TABLE_TOP_FIRST - HEADER_ROW_H - BOTTOM_MARGIN) / ROW_H));
@@ -202,23 +204,6 @@ export function generateResultsPdfBytes(standings, options = {}, legacyFilterLab
       const lxLogo = PAGE_W - MARGIN_X - drawW;
       const lyLogo = TOP_Y + 12 - drawH;
       ops.push(`q ${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} ${lxLogo.toFixed(2)} ${lyLogo.toFixed(2)} cm /Im1 Do Q`);
-    }
-
-    // Legend pills (left side above table)
-    const legendItems = [
-      { label: 'Good Lift', bg: [0.86, 0.99, 0.91], fg: [0.08, 0.33, 0.18] },
-      { label: 'No Lift', bg: [0.99, 0.89, 0.89], fg: [0.5, 0.11, 0.11] },
-      { label: 'Pending', bg: [0.99, 0.95, 0.78], fg: [0.47, 0.21, 0.06] },
-      { label: 'Pass', bg: [0.89, 0.91, 0.94], fg: [0.28, 0.33, 0.41] },
-    ];
-    let lx = MARGIN_X;
-    const ly = TOP_Y - 48;
-    for (const item of legendItems) {
-      ops.push(`${item.bg[0]} ${item.bg[1]} ${item.bg[2]} rg`);
-      ops.push(`${lx} ${ly - 3} 54 13 re f`);
-      ops.push(`${item.fg[0]} ${item.fg[1]} ${item.fg[2]} rg`);
-      ops.push(`BT /F2 7.5 Tf ${lx + 6} ${ly} Td (${escapePdfText(item.label)}) Tj ET`);
-      lx += 60;
     }
 
     // Table Header Bar
