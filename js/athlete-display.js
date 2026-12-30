@@ -144,7 +144,6 @@ function renderAthleteDisplay() {
     .join('');
 
   const collarHtml = currentState.useCollars ? `<span class="tv-bar-collar"></span>` : '';
-  const totalSummary = `${weight} KG TOTAL (${platePlan.barWeight} KG BAR${currentState.useCollars ? ' + 5 KG COLLARS' : ''})`;
 
   main.innerHTML = `
     <section class="tv-header-block">
@@ -172,7 +171,6 @@ function renderAthleteDisplay() {
             <div class="tv-plates-oneside">${platesHtml}</div>
             ${collarHtml}
           </div>
-          <div class="tv-barbell-total mono">${escapeHtml(totalSummary)}</div>
         </div>
 
         <div class="tv-timer-box">

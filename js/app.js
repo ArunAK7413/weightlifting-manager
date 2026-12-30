@@ -1764,6 +1764,8 @@ function initEvents() {
   document.getElementById('btnOpenDisplayTop').addEventListener('click', openSecondScreenDisplay);
   document.getElementById('btnOpenDisplayBoard').addEventListener('click', openSecondScreenDisplay);
   document.getElementById('btnOpenAthleteTvTop').addEventListener('click', openAthleteTvDisplay);
+  document.getElementById('btnOpenAthleteTvStage').addEventListener('click', openAthleteTvDisplay);
+  document.getElementById('btnOpenAthleteTvBoard').addEventListener('click', openAthleteTvDisplay);
 
   if (syncChannel) {
     syncChannel.onmessage = (ev) => {
