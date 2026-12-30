@@ -413,17 +413,106 @@ export function getBestLift(attempts) {
 }
 
 /**
- * IWF 2021-2024 Sinclair coefficient calculation.
+ * Latest IWF 2025-2028 Sinclair coefficient calculation.
+ * Men: A = 0.700767819, B = 201.159 kg
+ * Women: A = 0.674107991, B = 163.918 kg
  */
 export function calculateSinclair(total, bodyWeight, categoryOrGender) {
   if (!total || total <= 0 || !bodyWeight || bodyWeight <= 0) return 0;
   const isWomen = inferIsWomen(categoryOrGender);
-  const A = isWomen ? 0.787004341 : 0.722762521;
-  const B = isWomen ? 153.755 : 193.609;
+  const A = isWomen ? 0.674107991 : 0.700767819;
+  const B = isWomen ? 163.918 : 201.159;
   if (bodyWeight >= B) return Math.round(total * 100) / 100;
   const exp = A * Math.pow(Math.log10(bodyWeight / B), 2);
   const coeff = Math.pow(10, exp);
   return Math.round(total * coeff * 100) / 100;
+}
+
+// IWF Senior World Record / World Standard Totals (kg) for ROBI Points calculation
+const ROBI_WR_WOMEN = [
+  { bw: 45, wr: 200 },
+  { bw: 48, wr: 213 },
+  { bw: 49, wr: 221 },
+  { bw: 53, wr: 223 },
+  { bw: 55, wr: 234 },
+  { bw: 57, wr: 231 },
+  { bw: 58, wr: 236 },
+  { bw: 59, wr: 248 },
+  { bw: 61, wr: 242 },
+  { bw: 63, wr: 247 },
+  { bw: 64, wr: 261 },
+  { bw: 69, wr: 264 },
+  { bw: 71, wr: 273 },
+  { bw: 76, wr: 278 },
+  { bw: 77, wr: 280 },
+  { bw: 81, wr: 284 },
+  { bw: 86, wr: 294 },
+  { bw: 87, wr: 294 },
+  { bw: 999, wr: 335 }, // +86 / +87
+];
+
+const ROBI_WR_MEN = [
+  { bw: 55, wr: 294 },
+  { bw: 60, wr: 307 },
+  { bw: 61, wr: 318 },
+  { bw: 65, wr: 331 },
+  { bw: 67, wr: 339 },
+  { bw: 70, wr: 336 },
+  { bw: 71, wr: 344 },
+  { bw: 73, wr: 365 },
+  { bw: 75, wr: 356 },
+  { bw: 79, wr: 372 },
+  { bw: 81, wr: 378 },
+  { bw: 88, wr: 392 },
+  { bw: 89, wr: 405 },
+  { bw: 96, wr: 416 },
+  { bw: 98, wr: 412 },
+  { bw: 102, wr: 412 },
+  { bw: 109, wr: 435 },
+  { bw: 110, wr: 432 },
+  { bw: 999, wr: 492 }, // +109 / +110
+];
+
+function lookupRobiWorldRecord(categoryStr, bodyWeight, isWomen) {
+  const table = isWomen ? ROBI_WR_WOMEN : ROBI_WR_MEN;
+  const raw = String(categoryStr || '').trim();
+  const isPlus = /\+/.test(raw);
+  if (isPlus) {
+    return table[table.length - 1].wr;
+  }
+  const numMatch = /(\d+(?:\.\d+)?)/.exec(raw);
+  const targetBw = numMatch ? Number(numMatch[1]) : Number(bodyWeight) || 0;
+  if (!targetBw || targetBw <= 0) return null;
+
+  const exact = table.find((r) => r.bw === targetBw);
+  if (exact) return exact.wr;
+
+  // Nearest category fallback
+  let closest = table[0];
+  let bestDiff = Math.abs(targetBw - closest.bw);
+  for (const row of table) {
+    if (row.bw >= 999) continue;
+    const diff = Math.abs(targetBw - row.bw);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      closest = row;
+    }
+  }
+  return closest.wr;
+}
+
+/**
+ * Official IWF ROBI Points calculation:
+ * R = 1000 * (Total / WR) ^ (log10(10) / log10(2))  [~3.321928]
+ */
+export function calculateRobi(total, categoryOrGender, bodyWeight) {
+  if (!total || total <= 0) return 0;
+  const isWomen = inferIsWomen(categoryOrGender);
+  const wr = lookupRobiWorldRecord(categoryOrGender, bodyWeight, isWomen);
+  if (!wr || wr <= 0) return 0;
+  const b = Math.log10(10) / Math.log10(2); // ~3.321928094887362
+  const robi = 1000 * Math.pow(total / wr, b);
+  return Math.round(robi * 100) / 100;
 }
 
 /**
@@ -436,6 +525,7 @@ export function computeStandings(athletes) {
     const total = sn.bestWeight > 0 && cj.bestWeight > 0 ? sn.bestWeight + cj.bestWeight : 0;
     const totalSeq = total > 0 ? Math.max(sn.bestSeq, cj.bestSeq) : Infinity;
     const sinclair = calculateSinclair(total, athlete.bodyWeight, athlete.category);
+    const robi = calculateRobi(total, athlete.category, athlete.bodyWeight);
 
     // Bombed out detection: finished snatch with 0 or finished cj with 0
     const bombedSnatch = sn.allDone && sn.bestWeight === 0;
@@ -450,6 +540,7 @@ export function computeStandings(athletes) {
       total,
       totalSeq,
       sinclair,
+      robi,
       bombedOut: bombedSnatch || bombedCJ,
       groupKey: athlete.category || 'Open',
       rank: null,

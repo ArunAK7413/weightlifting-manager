@@ -13,6 +13,7 @@ export function getDefaultState() {
     athletes: [],
     enabledDivisions: getDefaultEnabledDivisions(),
     activeDiscipline: 'snatch', // 'snatch' | 'cj'
+    scoringSystem: 'sinclair', // 'sinclair' | 'robi'
     selectedGroup: 'ALL',
     useCollars: true,
     autoProgress: false,
@@ -73,6 +74,7 @@ export function createBackupPayload(state) {
       athletes: state.athletes,
       enabledDivisions: state.enabledDivisions || getDefaultEnabledDivisions(),
       activeDiscipline: state.activeDiscipline,
+      scoringSystem: state.scoringSystem === 'robi' ? 'robi' : 'sinclair',
       selectedGroup: state.selectedGroup,
       useCollars: state.useCollars,
       autoProgress: Boolean(state.autoProgress),
@@ -122,6 +124,7 @@ export function parseBackupPayload(jsonText) {
       ...(data.enabledDivisions || {}),
     },
     activeDiscipline: data.activeDiscipline === 'cj' ? 'cj' : 'snatch',
+    scoringSystem: data.scoringSystem === 'robi' ? 'robi' : 'sinclair',
     selectedGroup: String(data.selectedGroup || 'ALL'),
     useCollars: data.useCollars !== undefined ? Boolean(data.useCollars) : true,
     autoProgress: data.autoProgress !== undefined ? Boolean(data.autoProgress) : false,
