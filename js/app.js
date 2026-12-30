@@ -52,6 +52,7 @@ let showPodiums = true;
 let scoreboardSection = 'ALL';
 let activeTab = 'stage';
 let displayWindowRef = null;
+let athleteTvWindowRef = null;
 
 const syncChannel =
   typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ironboard_wl_sync_v1') : null;
@@ -195,7 +196,31 @@ function openSecondScreenDisplay() {
   if (!displayWindowRef) {
     showToast('Popup blocked — open /display.html in a new tab/window on your second screen.', 'warn');
   } else {
-    showToast('Opened Second-Screen Scoreboard Display.', 'success');
+    showToast('Opened Scoreboard TV Display.', 'success');
+  }
+}
+
+function openAthleteTvDisplay() {
+  const targetUrl =
+    cloudConfig.enabled && cloudConfig.dbUrl
+      ? buildDisplayShareUrl(cloudConfig.dbUrl, cloudConfig.roomId, './athlete-display.html')
+      : './athlete-display.html';
+
+  if (athleteTvWindowRef && !athleteTvWindowRef.closed) {
+    athleteTvWindowRef.location.href = targetUrl;
+    athleteTvWindowRef.focus();
+    broadcastSync();
+    return;
+  }
+  athleteTvWindowRef = window.open(
+    targetUrl,
+    'IronBoardAthleteTvDisplay',
+    'width=1400,height=800,menubar=no,toolbar=no,location=no,status=no'
+  );
+  if (!athleteTvWindowRef) {
+    showToast('Popup blocked — open /athlete-display.html in a new tab/window on TV 2.', 'warn');
+  } else {
+    showToast('Opened Athlete & Barbell TV Display.', 'success');
   }
 }
 
@@ -1738,6 +1763,7 @@ function initEvents() {
   // Scoreboard search & exports & display screen
   document.getElementById('btnOpenDisplayTop').addEventListener('click', openSecondScreenDisplay);
   document.getElementById('btnOpenDisplayBoard').addEventListener('click', openSecondScreenDisplay);
+  document.getElementById('btnOpenAthleteTvTop').addEventListener('click', openAthleteTvDisplay);
 
   if (syncChannel) {
     syncChannel.onmessage = (ev) => {

@@ -1,0 +1,429 @@
+:root {
+  --tv-bg: #040812;
+  --tv-panel: #0b1324;
+  --tv-panel-border: #1e293b;
+  --tv-text: #ffffff;
+  --tv-muted: #94a3b8;
+  --tv-accent: #38bdf8;
+  --tv-primary: #2563eb;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--tv-bg);
+  color: var(--tv-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.tv-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 36px 28px;
+  gap: 16px;
+}
+
+/* Subtle Top Controls */
+.tv-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tv-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(34, 197, 94, 0.14);
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  color: #86efac;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.tv-live-pill.connecting {
+  background: rgba(217, 119, 6, 0.2);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+.tv-live-pill.error {
+  background: rgba(220, 38, 38, 0.2);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+.tv-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.tv-controls {
+  display: flex;
+  gap: 8px;
+  opacity: 0.72;
+  transition: opacity 0.2s;
+}
+
+.tv-controls:hover {
+  opacity: 1;
+}
+
+.tv-btn {
+  background: var(--tv-panel);
+  border: 1px solid var(--tv-panel-border);
+  color: var(--tv-text);
+  padding: 6px 12px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tv-btn.primary {
+  background: var(--tv-primary);
+  border-color: var(--tv-primary);
+}
+
+/* Verdict Banner */
+.tv-verdict {
+  padding: 16px 24px;
+  border-radius: 12px;
+  font-size: clamp(22px, 2.6vw, 36px);
+  font-weight: 900;
+  text-align: center;
+  letter-spacing: 0.05em;
+}
+
+.tv-verdict.good {
+  background: rgba(22, 163, 74, 0.24);
+  border: 2px solid #22c55e;
+  color: #86efac;
+}
+
+.tv-verdict.nolift {
+  background: rgba(220, 38, 38, 0.24);
+  border: 2px solid #ef4444;
+  color: #fca5a5;
+}
+
+/* Main 16:9 Landscape Stage */
+.tv-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.tv-header-block {
+  background: var(--tv-panel);
+  border: 1px solid var(--tv-panel-border);
+  border-left: 8px solid var(--tv-primary);
+  border-radius: 16px;
+  padding: 24px 34px;
+}
+
+.tv-athlete-name {
+  margin: 0;
+  font-size: clamp(36px, 4.6vw, 72px);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  text-transform: uppercase;
+}
+
+.tv-combined-line {
+  margin-top: 12px;
+  font-size: clamp(22px, 2.3vw, 36px);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--tv-accent);
+}
+
+/* Two-Column Landscape Grid */
+.tv-body-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 24px;
+  align-items: stretch;
+}
+
+@media (max-width: 900px) {
+  .tv-body-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tv-left-card,
+.tv-right-card {
+  background: var(--tv-panel);
+  border: 1px solid var(--tv-panel-border);
+  border-radius: 16px;
+  padding: 28px 34px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* Left Card: Values only (no field labels for Club, Event, Weight, Attempt) */
+.tv-club-val {
+  font-size: clamp(24px, 2.5vw, 40px);
+  font-weight: 700;
+  color: #e2e8f0;
+  line-height: 1.2;
+}
+
+.tv-event-attempt-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 18px 0;
+}
+
+.tv-event-val {
+  font-size: clamp(28px, 3vw, 48px);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #93c5fd;
+  text-transform: uppercase;
+}
+
+.tv-attempt-val {
+  font-size: clamp(34px, 3.6vw, 56px);
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.tv-weight-val {
+  font-size: clamp(56px, 7vw, 112px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.tv-weight-val span {
+  font-size: 0.42em;
+  color: var(--tv-muted);
+  margin-left: 10px;
+}
+
+/* Right Card: One-Side Barbell Visualization + Prominent Timer */
+.tv-barbell-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tv-barbell-oneside {
+  display: flex;
+  align-items: center;
+  min-height: 165px;
+  padding: 18px 20px;
+  background: #050a14;
+  border: 1px solid var(--tv-panel-border);
+  border-radius: 14px;
+  overflow-x: auto;
+}
+
+.tv-bar-shaft {
+  width: 96px;
+  height: 18px;
+  background: linear-gradient(#94a3b8, #e2e8f0, #64748b);
+  border-radius: 4px 0 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 900;
+  color: #0f172a;
+  flex-shrink: 0;
+}
+
+.tv-bar-sleeve-stop {
+  width: 14px;
+  height: 44px;
+  background: #64748b;
+  border-radius: 3px;
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+
+.tv-plates-oneside {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tv-disk {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  font-weight: 900;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.28);
+  flex-shrink: 0;
+}
+
+.tv-disk.lg { width: 32px; height: 124px; font-size: 14px; }
+.tv-disk.md { width: 26px; height: 96px; font-size: 12px; }
+.tv-disk.sm { width: 21px; height: 72px; writing-mode: vertical-rl; font-size: 11px; }
+.tv-disk.xs { width: 17px; height: 54px; writing-mode: vertical-rl; font-size: 10px; }
+
+.tv-bar-collar {
+  width: 18px;
+  height: 48px;
+  background: #94a3b8;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  margin-left: 3px;
+  flex-shrink: 0;
+}
+
+.tv-barbell-total {
+  font-size: clamp(16px, 1.5vw, 22px);
+  color: var(--tv-muted);
+  font-weight: 700;
+}
+
+.tv-timer-box {
+  background: #050a14;
+  border: 1px solid var(--tv-panel-border);
+  border-radius: 14px;
+  padding: 18px 26px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.tv-timer-val {
+  font-size: clamp(58px, 6.8vw, 108px);
+  font-weight: 900;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.tv-timer-val.warn {
+  color: #fbbf24;
+}
+
+.tv-timer-val.critical {
+  color: #f87171;
+}
+
+.tv-empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: var(--tv-panel);
+  border: 1px solid var(--tv-panel-border);
+  border-radius: 16px;
+  padding: 48px;
+}
+
+.tv-empty-state h2 {
+  margin: 0 0 10px;
+  font-size: 34px;
+}
+
+.tv-empty-state p {
+  margin: 0;
+  font-size: 18px;
+  color: var(--tv-muted);
+}
+
+/* Modal */
+.tv-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 1000;
+}
+
+.tv-modal-card {
+  background: var(--tv-panel);
+  border: 1px solid var(--tv-panel-border);
+  border-radius: 12px;
+  width: 100%;
+  max-width: 440px;
+  overflow: hidden;
+}
+
+.tv-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--tv-panel-border);
+}
+
+.tv-modal-header h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.tv-modal-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tv-modal-body label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--tv-muted);
+  font-weight: 700;
+}
+
+.tv-modal-body input {
+  background: var(--tv-bg);
+  border: 1px solid var(--tv-panel-border);
+  border-radius: 7px;
+  padding: 9px 11px;
+  color: var(--tv-text);
+  font-size: 13px;
+}
+
+.tv-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

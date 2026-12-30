@@ -77,7 +77,8 @@ $LanIps = Get-LanIPv4Addresses
 Write-Host "IronBoard Weightlifting Manager running on all network interfaces (port $Port):"
 Write-Host "  Laptop (Operator): http://localhost:$Port/"
 foreach ($ip in $LanIps) {
-  Write-Host "  TV / LAN Display : http://${ip}:$Port/display.html"
+  Write-Host "  TV 1 (Scoreboard): http://${ip}:$Port/display.html"
+  Write-Host "  TV 2 (Athlete TV): http://${ip}:$Port/athlete-display.html"
 }
 Write-Host "Press Ctrl+C to stop."
 

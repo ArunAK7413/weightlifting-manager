@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IronBoard — Athlete Platform Display</title>
+  <link rel="stylesheet" href="./athlete-display.css" />
+</head>
+<body>
+  <div class="tv-shell">
+    <!-- Subtle Top-Right Controls (auto-minimal for TV) -->
+    <div class="tv-topbar">
+      <div class="tv-status-group">
+        <span id="athLivePill" class="tv-live-pill"><span class="tv-live-dot"></span><span id="athLiveText">LOCAL</span></span>
+      </div>
+      <div class="tv-controls">
+        <button id="btnAthCloudConnect" class="tv-btn" title="Connect to Cloud Room">☁️ Cloud</button>
+        <button id="btnAthFullscreen" class="tv-btn" title="Toggle Fullscreen">⛶ Fullscreen</button>
+      </div>
+    </div>
+
+    <!-- Verdict Flash Overlay -->
+    <div id="athVerdictBanner" class="tv-verdict hidden"></div>
+
+    <!-- Main 16:9 Landscape Content -->
+    <main id="athMainContent" class="tv-main">
+      <!-- Populated by athlete-display.js -->
+    </main>
+  </div>
+
+  <!-- Cloud Connect Modal -->
+  <div id="athCloudModal" class="tv-modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="tv-modal-card">
+      <div class="tv-modal-header">
+        <h3>Connect Athlete Display to Cloud Room</h3>
+        <button id="btnCloseAthCloud" class="tv-btn">✕</button>
+      </div>
+      <form id="athCloudForm" class="tv-modal-body">
+        <label>
+          Firebase Database URL
+          <input id="athDbUrlInput" type="url" placeholder="https://your-project-default-rtdb.firebaseio.com" />
+        </label>
+        <label>
+          Meet Room Code
+          <input id="athRoomIdInput" type="text" value="meet-1" />
+        </label>
+        <div class="tv-modal-actions">
+          <button type="button" id="btnAthDisconnect" class="tv-btn">Use Local / LAN</button>
+          <button type="submit" class="tv-btn primary">Connect Live</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="./js/athlete-display.js"></script>
+</body>
+</html>

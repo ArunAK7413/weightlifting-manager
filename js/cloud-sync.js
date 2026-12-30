@@ -60,8 +60,8 @@ export function buildRoomEndpoint(dbUrl, roomId) {
   return `${base}/ironboard/${encodeURIComponent(room)}.json`;
 }
 
-export function buildDisplayShareUrl(dbUrl, roomId) {
-  const url = new URL('./display.html', window.location.href);
+export function buildDisplayShareUrl(dbUrl, roomId, page = './display.html') {
+  const url = new URL(page, window.location.href);
   const base = normalizeFirebaseUrl(dbUrl);
   const room = sanitizeRoomId(roomId);
   if (base) {
