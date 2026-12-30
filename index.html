@@ -62,6 +62,9 @@
         <button id="btnOpenClearModal" class="btn btn-danger-outline btn-sm" title="Clear all competition data">
           Clear Data
         </button>
+        <button id="btnSignOut" class="btn btn-dark-outline btn-sm hidden" title="Lock Console & Sign Out">
+          🔒 Sign Out
+        </button>
       </div>
     </header>
 
@@ -542,6 +545,93 @@
           <button type="button" id="btnCancelCloudModal" class="btn btn-ghost">Close</button>
           <button type="submit" class="btn btn-primary">Save &amp; Connect</button>
         </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Operator Sign-In / Setup / Password Recovery Gate -->
+  <div id="authGateOverlay" class="auth-gate-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="authGateTitle">
+    <div class="auth-gate-card">
+      <div class="auth-gate-brand">
+        <div class="brand-eyebrow">OLYMPIC WEIGHTLIFTING CONSOLE</div>
+        <h2 id="authGateTitle">Operator Sign In</h2>
+      </div>
+
+      <!-- View 1: First-Time Setup -->
+      <form id="authSetupForm" class="auth-form hidden">
+        <p class="muted-text" style="margin-top:0;">
+          Create your Operator User ID and Password so only you can control the console. (TV Displays remain viewable without signing in.)
+        </p>
+        <label class="block-label">
+          Operator User ID
+          <input id="setupUserId" type="text" class="input-control" required minlength="3" placeholder="e.g. admin" autocomplete="username" />
+        </label>
+        <label class="block-label">
+          Password
+          <input id="setupPassword" type="password" class="input-control" required minlength="4" placeholder="At least 4 characters" autocomplete="new-password" />
+        </label>
+        <label class="block-label">
+          Recovery Question (for forgotten password)
+          <input id="setupRecoveryQ" type="text" class="input-control" required value="What is your favorite weightlifting club or city?" />
+        </label>
+        <label class="block-label">
+          Secret Recovery Answer
+          <input id="setupRecoveryA" type="text" class="input-control" required minlength="2" placeholder="Your secret answer" />
+        </label>
+        <div id="setupErrorMsg" class="auth-error hidden"></div>
+        <button type="submit" class="btn btn-primary auth-submit-btn">Create Operator Account &amp; Sign In</button>
+      </form>
+
+      <!-- View 1b: Backup Recovery Key Confirmation -->
+      <div id="authKeyView" class="auth-form hidden">
+        <div class="alert-warning" style="background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a;">
+          <strong>Save Your Backup Recovery Key</strong>
+          <p>If you ever forget both your password and security answer, use this key to reset your password:</p>
+          <div id="authGeneratedKey" class="recovery-key-box mono"></div>
+        </div>
+        <button type="button" id="btnContinueAfterSetup" class="btn btn-primary auth-submit-btn">I Saved It — Enter Console</button>
+      </div>
+
+      <!-- View 2: Sign In -->
+      <form id="authSignInForm" class="auth-form hidden">
+        <label class="block-label">
+          User ID
+          <input id="loginUserId" type="text" class="input-control" required placeholder="Operator User ID" autocomplete="username" />
+        </label>
+        <label class="block-label">
+          Password
+          <input id="loginPassword" type="password" class="input-control" required placeholder="Password" autocomplete="current-password" />
+        </label>
+        <div id="loginErrorMsg" class="auth-error hidden"></div>
+        <button type="submit" class="btn btn-primary auth-submit-btn">Sign In</button>
+        <button type="button" id="btnGoForgotPassword" class="btn btn-ghost btn-sm" style="width:100%;margin-top:6px;">
+          Forgot Password? Recover Account
+        </button>
+      </form>
+
+      <!-- View 3: Forgot Password Recovery -->
+      <form id="authRecoverForm" class="auth-form hidden">
+        <label class="block-label">
+          User ID
+          <input id="recoverUserId" type="text" class="input-control" required placeholder="Your Operator User ID" />
+        </label>
+        <div id="recoverQuestionBox" class="recovery-question-box">
+          <span class="muted-text">Recovery Question:</span>
+          <strong id="recoverQuestionText"></strong>
+        </div>
+        <label class="block-label">
+          Secret Answer or Backup Recovery Key (IRON-XXXX-XXXX)
+          <input id="recoverAnswerOrKey" type="text" class="input-control" required placeholder="Answer or Recovery Key" />
+        </label>
+        <label class="block-label">
+          New Password
+          <input id="recoverNewPassword" type="password" class="input-control" required minlength="4" placeholder="Enter new password" autocomplete="new-password" />
+        </label>
+        <div id="recoverErrorMsg" class="auth-error hidden"></div>
+        <button type="submit" class="btn btn-primary auth-submit-btn">Reset Password &amp; Sign In</button>
+        <button type="button" id="btnBackToSignIn" class="btn btn-ghost btn-sm" style="width:100%;margin-top:6px;">
+          ← Back to Sign In
+        </button>
       </form>
     </div>
   </div>

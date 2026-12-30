@@ -39,6 +39,14 @@ import {
   sanitizeRoomId,
   saveCloudConfig,
 } from './cloud-sync.js';
+import {
+  isOperatorSignedIn,
+  loadAuthAccount,
+  recoverOperatorPassword,
+  setupOperatorAccount,
+  signInOperator,
+  signOutOperator,
+} from './auth.js';
 
 let state = loadState();
 let cloudConfig = loadCloudConfig();
@@ -2051,7 +2059,143 @@ function initEvents() {
   });
 }
 
+// ---------- Operator Sign-In / Recovery Gate ----------
+
+function showAuthView(viewName) {
+  const overlay = document.getElementById('authGateOverlay');
+  const titleEl = document.getElementById('authGateTitle');
+  const setupForm = document.getElementById('authSetupForm');
+  const keyView = document.getElementById('authKeyView');
+  const signInForm = document.getElementById('authSignInForm');
+  const recoverForm = document.getElementById('authRecoverForm');
+  const signOutBtn = document.getElementById('btnSignOut');
+
+  [setupForm, keyView, signInForm, recoverForm].forEach((el) => el.classList.add('hidden'));
+  document.getElementById('setupErrorMsg').classList.add('hidden');
+  document.getElementById('loginErrorMsg').classList.add('hidden');
+  document.getElementById('recoverErrorMsg').classList.add('hidden');
+
+  if (viewName === 'authenticated') {
+    overlay.classList.add('hidden');
+    const acc = loadAuthAccount();
+    if (signOutBtn) {
+      signOutBtn.classList.remove('hidden');
+      signOutBtn.textContent = acc ? `🔒 Sign Out (${acc.userId})` : '🔒 Sign Out';
+    }
+    return;
+  }
+
+  if (signOutBtn) signOutBtn.classList.add('hidden');
+  overlay.classList.remove('hidden');
+
+  if (viewName === 'setup') {
+    titleEl.textContent = 'Create Operator Account';
+    setupForm.classList.remove('hidden');
+  } else if (viewName === 'key') {
+    titleEl.textContent = 'Save Recovery Key';
+    keyView.classList.remove('hidden');
+  } else if (viewName === 'recover') {
+    titleEl.textContent = 'Reset Forgotten Password';
+    const acc = loadAuthAccount();
+    document.getElementById('recoverUserId').value = acc?.userId || '';
+    document.getElementById('recoverQuestionText').textContent =
+      acc?.recoveryQuestion || 'Enter your Backup Recovery Key';
+    recoverForm.classList.remove('hidden');
+  } else {
+    titleEl.textContent = 'Operator Sign In';
+    const acc = loadAuthAccount();
+    if (acc && !document.getElementById('loginUserId').value) {
+      document.getElementById('loginUserId').value = acc.userId;
+    }
+    document.getElementById('loginPassword').value = '';
+    signInForm.classList.remove('hidden');
+  }
+}
+
+function initAuthGate() {
+  const account = loadAuthAccount();
+  if (!account) {
+    showAuthView('setup');
+  } else if (isOperatorSignedIn()) {
+    showAuthView('authenticated');
+  } else {
+    showAuthView('signin');
+  }
+
+  document.getElementById('authSetupForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('setupErrorMsg');
+    try {
+      const res = setupOperatorAccount({
+        userId: document.getElementById('setupUserId').value,
+        password: document.getElementById('setupPassword').value,
+        recoveryQuestion: document.getElementById('setupRecoveryQ').value,
+        recoveryAnswer: document.getElementById('setupRecoveryA').value,
+      });
+      document.getElementById('authGeneratedKey').textContent = res.recoveryKey;
+      showAuthView('key');
+      showToast(`Operator "${res.userId}" created.`, 'success');
+    } catch (err) {
+      errEl.textContent = err.message || 'Setup failed.';
+      errEl.classList.remove('hidden');
+    }
+  });
+
+  document.getElementById('btnContinueAfterSetup').addEventListener('click', () => {
+    showAuthView('authenticated');
+  });
+
+  document.getElementById('authSignInForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('loginErrorMsg');
+    try {
+      const uid = signInOperator(
+        document.getElementById('loginUserId').value,
+        document.getElementById('loginPassword').value
+      );
+      showAuthView('authenticated');
+      showToast(`Signed in as ${uid}.`, 'success');
+    } catch (err) {
+      errEl.textContent = err.message || 'Invalid credentials.';
+      errEl.classList.remove('hidden');
+    }
+  });
+
+  document.getElementById('btnGoForgotPassword').addEventListener('click', () => {
+    showAuthView('recover');
+  });
+
+  document.getElementById('btnBackToSignIn').addEventListener('click', () => {
+    showAuthView('signin');
+  });
+
+  document.getElementById('authRecoverForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('recoverErrorMsg');
+    try {
+      const uid = recoverOperatorPassword({
+        userId: document.getElementById('recoverUserId').value,
+        recoveryInput: document.getElementById('recoverAnswerOrKey').value,
+        newPassword: document.getElementById('recoverNewPassword').value,
+      });
+      e.target.reset();
+      showAuthView('authenticated');
+      showToast(`Password reset! Signed in as ${uid}.`, 'success');
+    } catch (err) {
+      errEl.textContent = err.message || 'Recovery failed.';
+      errEl.classList.remove('hidden');
+    }
+  });
+
+  document.getElementById('btnSignOut').addEventListener('click', () => {
+    signOutOperator();
+    showAuthView('signin');
+    showToast('Console locked. Signed out.', 'info');
+  });
+}
+
 // ---------- Boot ----------
+initAuthGate();
 initEvents();
 const initialQueue = buildLiftingQueue(getFilteredAthletes(), state.activeDiscipline).queue;
 resetClockForQueue(initialQueue);
